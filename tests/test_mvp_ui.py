@@ -349,6 +349,30 @@ def labels(app, screen):
     return [call.args[1] for call in texts.call_args_list]
 
 
+def test_entry_lantern_timing_skip_and_resume(app, screen, monkeypatch):
+    now = 500
+    monkeypatch.setattr(pygame.time, "get_ticks", lambda: now)
+    app.open_lobby()
+    key(app, pygame.K_RETURN)
+    with patch.object(app.renderer, "entry_lantern", wraps=app.renderer.entry_lantern) as light:
+        app.draw(screen)
+        assert light.call_args.args[1:] == (0, app.session.player_pos)
+        assert screen.get_at((0, 0))[:3] == (7, 6, 13)
+        assert screen.get_at(cell_rect(app.session.player_pos).center)[:3] != (7, 6, 13)
+        now += 600
+        app.draw(screen)
+        assert light.call_args.args[1] == 0.5
+        now += 600
+        app.draw(screen)
+        assert light.call_count == 2 and app.entry_started_at is None
+    app.open_lobby()
+    key(app, pygame.K_RETURN)
+    assert app.entry_started_at is None
+    key(app, pygame.K_n)
+    key(app, pygame.K_SPACE)
+    assert app.entry_started_at is None and app.session.build_turn == 0
+
+
 def test_health_warning_tracks_damage_healing_and_well_use(screen):
     app = GameApp(MvpSession(seed=104, resources=Resources(2, 5, 2, 5)))
     assert {"LOW HP", "Medkit [M] heals 1 HP"} <= set(labels(app, screen))
@@ -384,6 +408,7 @@ def test_medkit_uses_supplies_without_advancing_the_turn(screen):
 
 def test_last_exit_warns_before_build_and_offers_restart_afterward(screen):
     app = GameApp(MvpSession(seed=18))
+    app.session.tool_uses["emergency_chisel"] = app.session.tools.emergency_chisel.max_uses_per_game
     for number, turns, pos in ((2, 2, (2, 0)), (2, 3, (3, 1)), (1, 0, (4, 0))):
         key(app, pygame.K_1 + number - 1)
         for _ in range(turns):
@@ -707,20 +732,56 @@ def test_invalid_chisel_click_preserves_state_and_explains_target(app, screen):
     click(app, cell_rect((3, 1)).center)
     assert app.chisel_mode
     assert state(app.session) == before
-    assert "existing" in app.message
+    assert app.message == "This exit is already open. Select a card to build here."
     app.draw(screen)
 
 
-def test_chisel_click_joins_existing_wall_pair_and_debits_once(app, screen):
+def test_chisel_opens_exit_without_a_card_then_allows_normal_build(app, screen):
+    game = app.session
+    game.board[3][1] = Tile("straight", (False, True, False, True))
+    game.board[2][1] = None
+    game.player_pos = (3, 1)
+    card = Card("dead_end", (False, True, False, False), "neutral")
+    game.draw_result = replace(game.draw_result, cards=(card, *game.draw_result.cards[1:]))
+    key(app, pygame.K_c)
+    assert game.selected_card is None
+    app.hovered_pos = (2, 1)
+    before = state(game)
+    assert "Open an exit here. Build later. Cost: 2 supplies." in labels(app, screen)
+    assert state(game) == before and not game.board[3][1].doors[0]
+    cards = game.draw_result.cards
+    click(app, cell_rect((2, 1)).center)
+    assert not app.chisel_mode and game.player_pos == (3, 1)
+    assert game.board[3][1].doors[0] and game.board[2][1] is None
+    assert game.draw_result.cards == cards and game.build_turn == 0
+    assert game.resources.supplies == 0 and game.tool_uses["emergency_chisel"] == 1
+    key(app, pygame.K_1)
+    key(app, pygame.K_r)
+    click(app, cell_rect((2, 1)).center)
+    assert game.player_pos == (2, 1) and game.board[2][1].event_resolved and game.build_turn == 1
+
+
+@pytest.mark.parametrize("detour", [False, True])
+def test_chisel_preview_and_click_show_actual_route_cost_and_reward(app, screen, detour):
     session = app.session
     session.board[3][1] = Tile("corner", (True, False, False, True))
     session.board[3][2] = Tile("dead_end", (True, False, False, False))
     session.player_pos = (3, 1)
+    if detour:
+        session.board[2][1] = Tile("corner", (False, True, True, False))
+        session.board[2][2] = Tile("corner", (False, False, True, True))
+    session.resources = session.resources.apply(supplies_delta=5)
     key(app, pygame.K_c)
+    app.hovered_pos = (3, 2)
+    before = state(session)
+    shown = " ".join(labels(app, screen))
+    assert ("Shortcut: 3 steps to 1. Cost: 2 supplies. Loop: +1." if detour else
+            "Open a path into this room. Cost: 2 supplies.") in shown
+    assert state(session) == before
     click(app, cell_rect((3, 2)).center)
     assert not app.chisel_mode
     assert session.board[3][1].doors[1] and session.board[3][2].doors[3]
-    assert session.resources.supplies == 0
+    assert session.resources.supplies == (4 if detour else 3)
     assert session.tool_uses["emergency_chisel"] == 1
     assert session.player_pos == (3, 1)
     app.draw(screen)

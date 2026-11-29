@@ -537,10 +537,10 @@ class MvpSession(BuildSession):
         if not ok:
             return False, reason
         candidate = self._candidate()
-        reachable = reachable_rooms(candidate.board, candidate.player_pos)
-        candidate.board = chisel_board(candidate.board, source, target, reachable)
         candidate.resources = candidate.resources.apply(supplies_delta=-candidate.tools.emergency_chisel.cost_supplies)
         candidate.tool_uses["emergency_chisel"] += 1
+        reachable = reachable_rooms(candidate.board, candidate.player_pos)
+        candidate.board = chisel_board(candidate.board, source, target, reachable)
         if target in reachable:
             candidate._reward_loops(1, EventNotification(target, "construction", "A shortcut through the wall.", 0, 0))
         candidate._wake_guard()

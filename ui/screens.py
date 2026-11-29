@@ -11,8 +11,9 @@ from engine.tutorial import TutorialSession
 from engine.messages import Message
 from engine.directions import DIRECTIONS, OPPOSITE, neighbor_pos
 from ui.locales import translate
-from ui.event_art import chest_frames, event_effect, event_sprites, fit_sprites, mist_texture, portal_effect, traveler_art, vine_spires_art
+from ui.event_art import chest_frames, event_effect, event_sprites, fit_sprites, mist_texture, portal_effect, traveler_art
 from engine.models import BOARD_SIZE
+from engine.navigation import shortest_path
 from engine.placement import frontier_cells, loops_closed_by_room, reachable_rooms
 
 
@@ -29,7 +30,7 @@ CHISEL_RECT = pygame.Rect(1106, 646, 142, 62)
 TOOL_SLOTS = (
     ("medkit", MEDKIT_RECT, "Medkit [M]", "When hurt, click or press M to heal 1 HP."),
     ("door_seal", SEAL_RECT, "Seal [F]", "Select a card. Cycle doors with F, then build."),
-    ("emergency_chisel", CHISEL_RECT, "Chisel [C]", "Press C, then click a room across a shared wall."),
+    ("emergency_chisel", CHISEL_RECT, "Chisel [C]", "Click a neighboring room or empty cell to open a doorway."),
 )
 PLAN_GO_RECT = pygame.Rect(33, 474, 70, 30)
 PLAN_CANCEL_RECT = pygame.Rect(111, 474, 76, 30)
@@ -67,7 +68,7 @@ GUIDE_PAGES = (
     )),
     ("Advanced Tools and Strategy", (
         ("DOOR SEAL", "Select a card and press F to cycle its open doors. Build to seal the marked door for 1 supply. You have three seals per expedition."),
-        ("CHISEL", "Press C and click a built room across a shared wall next to you. Opening the door costs 2 supplies. You can chisel twice per expedition."),
+        ("CHISEL", "Press C and click an adjacent room or empty cell to open a doorway. Cost: 2 supplies."),
         ("CLOSE A LOOP", "Join two exits that already have a route between them. Build a connecting room or chisel a shortcut to close the loop."),
         ("LOOP REWARD", "Each new independent loop gives 1 supply after the room event or tool cost, up to your pack limit. Walking the loop again earns nothing."),
     )),
@@ -224,8 +225,9 @@ def tool_message(reason: str) -> str:
         "no_entrance": "Keep at least one matching entrance to the new room.",
         "room_locked": "A locked room cannot be opened with the chisel.",
         "locked_room": "A locked room cannot be opened with the chisel.",
-        "not_adjacent": "Choose one adjacent existing room for the chisel.",
+        "not_adjacent": "Choose a cell next to your room.",
         "no_room": "The chisel joins two existing rooms across a shared wall.",
+        "exit_already_open": "This exit is already open. Select a card to build here.",
         "already_connected": "These rooms already have matching doors.",
         "invalid_position": "Choose a room inside the map.",
         "not_wall_pair": "The chisel needs a wall on both sides of the shared edge.",
@@ -269,6 +271,7 @@ class GameRenderer:
         self.chinese_fonts = tuple(pygame.font.Font(font_file, size) for size in (30, 20, 16, 13))
         room_dir = Path(__file__).resolve().parents[1] / "assets" / "rooms"
         pavement = pygame.image.load(room_dir.parent / "board" / "ruin-pavement.png")
+        self.entry_shade = pygame.Surface((WINDOW_SIZE[0] // 4, WINDOW_SIZE[1] // 4), pygame.SRCALPHA)
         self.board_floor = pygame.transform.smoothscale(pavement, BOARD_RECT.size)
         self.backdrop = pygame.Surface(WINDOW_SIZE)
         self.backdrop.fill(BACKGROUND)
@@ -332,7 +335,10 @@ class GameRenderer:
         pygame.draw.ellipse(dry_well, RECESS, (4, 7, 16, 8))
         self.spent_encounters["spring"] = pygame.transform.scale(dry_well, (34, 34))
         self.chest_frames = chest_frames()
-        self.vine_tile = vine_spires_art(self.objects["vine-spires"], CELL_SIZE)
+        spires = self.objects["vine-spires"]
+        bounds = spires.get_bounding_rect(min_alpha=64)
+        size = bounds.fit(pygame.Rect(0, 0, CELL_SIZE, CELL_SIZE)).size
+        self.vine_tile = pygame.transform.scale(spires.subsurface(bounds), size)
         self.status_icons = {}
         for name in ("health", "supply"):
             sprite = self.objects[name]
@@ -520,6 +526,25 @@ class GameRenderer:
     def draw_title(self, surface):
         title = self.english_title if self.language == "en" else self.chinese_title
         surface.blit(title, title.get_rect(midleft=(84, 40)))
+
+    def entry_lantern(self, surface, progress, start_pos):
+        shade = self.entry_shade
+        cx, cy = cell_rect(start_pos).center
+        center = pygame.Vector2(cx // 4, cy // 4)
+        bounds = shade.get_rect()
+        reach = max(center.distance_to(corner) for corner in
+                    (bounds.topleft, bounds.topright, bounds.bottomleft, bounds.bottomright))
+        eased = progress * progress * (3 - 2 * progress)
+        radius = 9 + reach * eased
+        feather = min(radius * 0.6, 32)
+        shade.fill((7, 6, 13, 255))
+        for step in range(33):
+            t = step / 32
+            warmth = min(1, t * 2)
+            color = (7 + round(229 * warmth), 6 + round(126 * warmth),
+                     13 + round(33 * warmth), round(255 * (1 - t) ** 2))
+            pygame.draw.circle(shade, color, center, round(radius + feather * (1 - t)))
+        surface.blit(pygame.transform.smoothscale(shade, surface.get_size()), (0, 0))
 
     def lobby(self, surface, seed, started, terminal, *, show_endless=False, resume_endless=False):
         surface.blit(self.lobby_backdrop, (0, 0))
@@ -993,7 +1018,7 @@ class GameRenderer:
                     description = Message("Press F to seal a door when building. Cost: {cost} supplies. Floor limit: {uses}.",
                                           cost=tools.door_seal.cost_supplies, uses=tools.door_seal.max_uses_per_game)
                 else:
-                    description = Message("Press C and click a neighboring shared wall. Cost: {cost} supplies. Floor limit: {uses}.",
+                    description = Message("Press C to open a doorway toward a room or empty cell. Cost: {cost} supplies. Floor limit: {uses}.",
                                           cost=tools.emergency_chisel.cost_supplies, uses=tools.emergency_chisel.max_uses_per_game)
             top = 204 + index * 78
             badge = pygame.Rect(264, top, 142, 46)
@@ -1115,6 +1140,11 @@ class GameRenderer:
         build_region = (reachable_rooms(session.board, session.player_pos, (session.guard_pos,))
                         if mvp and session.guard_pos is not None else reachable)
         frontier = frontier_cells(session.board, build_region) if mvp else set()
+        if chisel_mode:
+            neighbors = [neighbor_pos(*session.player_pos, side) for side in DIRECTIONS]
+            legal = {pos for pos in neighbors if session.chisel_preview(session.player_pos, pos)[0]}
+            planning = set()
+            frontier = set()
         altar_positions = {altar.pos: index + 1 for index, altar in enumerate(session.level.altars)} if mvp else {}
         lantern_phase = pygame.time.get_ticks() // 75 % len(self.traveler_frames)
         surface.blit(self.board_floor, BOARD_RECT)
@@ -1192,7 +1222,7 @@ class GameRenderer:
                     pygame.draw.circle(surface, TEAL, rect.center, 3)
                 else:
                     surface.blit(self.unknown_mark, self.unknown_mark.get_rect(center=rect.center))
-                if chisel_mode and tile is not None and session.chisel_preview(session.player_pos, pos)[0]:
+                if chisel_mode and fits:
                     pygame.draw.rect(surface, GOLD, rect, width=2, border_radius=7)
         if pending_plan is not None:
             route_points = [cell_rect(pos).center for pos in pending_plan.path]
@@ -1293,6 +1323,7 @@ class GameRenderer:
                         if door:
                             pygame.draw.line(surface, RECESS, box.center, tip, 2)
         faces_sealed_core = False
+        chisel_hint = None
         new_loops = 0
         seals_exits = False
         wakes_guard = False
@@ -1301,11 +1332,22 @@ class GameRenderer:
             walking = occupied and hovered_pos != session.player_pos
             if chisel_mode:
                 ok, reason = session.chisel_preview(session.player_pos, hovered_pos)
-                if ok:
-                    new_loops = int(hovered_pos in reachable_rooms(session.board, session.player_pos))
-                    if session.guard_pos is None and not new_loops:
-                        other_side = reachable_rooms(session.board, hovered_pos)
-                        wakes_guard = any(altar.pos in other_side for altar in session.level.altars)
+                if ok and not occupied:
+                    chisel_hint = Message("Open an exit here. Build later. Cost: {cost} supplies.",
+                                          cost=session.tools.emergency_chisel.cost_supplies)
+                elif ok:
+                    cost = session.tools.emergency_chisel.cost_supplies
+                    route = shortest_path(session.board, session.player_pos, hovered_pos)
+                    if route is None:
+                        chisel_hint = Message("Open a path into this room. Cost: {cost} supplies.", cost=cost)
+                        if session.guard_pos is None:
+                            other_side = reachable_rooms(session.board, hovered_pos)
+                            wakes_guard = any(altar.pos in other_side for altar in session.level.altars)
+                    else:
+                        paid = resources.apply(supplies_delta=-cost)
+                        refund = paid.apply(supplies_delta=1).supplies - paid.supplies
+                        chisel_hint = Message("Shortcut: {steps} steps to 1. Cost: {cost} supplies. Loop: +{refund}.",
+                                              steps=len(route) - 1, cost=cost, refund=refund)
             elif walking:
                 ok, reason = session.movement_preview(hovered_pos)
             elif seal_direction is not None:
@@ -1318,7 +1360,7 @@ class GameRenderer:
                     ok, reason = True, "not_at_build_frontier"
             rect = cell_rect(hovered_pos).inflate(-4, -4)
             card = session.selected_card
-            if card is not None and not chisel_mode and session.board[hovered_pos[0]][hovered_pos[1]] is None:
+            if card is not None and not occupied and not chisel_mode:
                 doors = tuple(False if side == seal_direction else value for side, value in enumerate(card.doors))
                 self.tile_art(surface, rect, doors, TEAL if ok else RED)
                 if ok and mvp:
@@ -1331,6 +1373,12 @@ class GameRenderer:
                     seals_exits, wakes_guard = session.build_warnings(hovered_pos, doors)
             border = (TEAL if reason == "not_at_build_frontier" else BUILD_GREEN if ok else RED) if card is not None or walking or chisel_mode else MUTED
             pygame.draw.rect(surface, border, rect, width=3, border_radius=7)
+            if chisel_hint is not None:
+                source = cell_rect(session.player_pos)
+                door = pygame.Rect(0, 0, 28, 14) if source.centerx != rect.centerx else pygame.Rect(0, 0, 14, 28)
+                door.center = ((source.centerx + rect.centerx) // 2, (source.centery + rect.centery) // 2)
+                pygame.draw.rect(surface, RECESS, door, border_radius=3)
+                pygame.draw.rect(surface, GOLD, door, width=3, border_radius=3)
         else:
             reason = "no_normal_placement" if session.blocked else "no_card_selected"
         if mvp and session.core_unlocked and not terminal:
@@ -1432,7 +1480,7 @@ class GameRenderer:
             self.text(surface, "Q rotates counterclockwise", (990, 607), MUTED, self.small_font)
         feedback = message
         if hovered_pos is not None and chisel_mode:
-            feedback = tool_message(reason)
+            feedback = chisel_hint or tool_message(reason)
         elif hovered_pos is not None and walking:
             feedback = movement_message(reason)
         elif hovered_pos is not None and session.selected_card is not None:
@@ -1443,7 +1491,7 @@ class GameRenderer:
                                action=feedback, n=new_loops)
         if hovered_pos is not None:
             hovered_tile = session.board[hovered_pos[0]][hovered_pos[1]]
-            if hovered_tile:
+            if hovered_tile and not chisel_mode:
                 kind = "bell" if hovered_tile.kind == "bell" else hovered_tile.event_icon
                 feedback = ENCOUNTERS.get(kind, feedback)
             if hovered_tile and hovered_tile.kind == "rubble":
@@ -1455,7 +1503,7 @@ class GameRenderer:
                     feedback = Message("Well {cell} heals 1 HP", cell=cell_label(hovered_pos))
                 else:
                     feedback = "Healing well. Connect a path and enter to recover 1 HP once."
-        if sealed:
+        if sealed and not chisel_mode:
             feedback = blocked_hint
         elif session.blocked and hovered_pos is None and not chisel_mode:
             feedback = ("No normal room fits. You can walk, use a tool or restart." if mvp
@@ -1465,7 +1513,8 @@ class GameRenderer:
         if seals_exits:
             feedback = "This build will seal the last exit."
         elif wakes_guard:
-            feedback = "This action will wake the guard."
+            feedback = (Message("{action} This action will wake the guard.", action=chisel_hint)
+                        if chisel_hint else "This action will wake the guard.")
         if faces_sealed_core:
             portal_hint = "Portal sealed: build around it to reach the altars."
             feedback = Message("{warning} {portal}", warning=feedback, portal=portal_hint) if seals_exits or wakes_guard else portal_hint

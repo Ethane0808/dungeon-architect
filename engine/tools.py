@@ -2,7 +2,7 @@
 
 The two tools are provisional MVP mechanics. Door Seal alters one selected
 card; normal placement validation still decides whether it can be built.
-Emergency Chisel opens a wall shared by two existing, traversable rooms.
+Emergency Chisel opens a wall toward an empty cell or a neighboring room.
 """
 
 from collections.abc import Mapping, Set
@@ -82,7 +82,7 @@ def _valid_position(pos: Position) -> bool:
 
 def chisel_preview(board: Board, source: Position, target: Position,
                    reachable: Set[Position]) -> tuple[bool, str]:
-    """Validate an adjacent wall pair without modifying rooms or resources.
+    """Validate a wall facing an adjacent empty cell or built room.
 
     Only the source must already be reachable. The target may be isolated,
     which is what makes this a recovery action; it must still be unlocked.
@@ -98,16 +98,18 @@ def chisel_preview(board: Board, source: Position, target: Position,
         return False, "not_adjacent"
     source_tile = board[source[0]][source[1]]
     target_tile = board[target[0]][target[1]]
-    if source_tile is None or target_tile is None:
+    if source_tile is None:
         return False, "no_room"
-    if target_tile.kind == "rubble" or source_tile.kind == "rubble":
+    if source_tile.kind == "rubble" or (target_tile and target_tile.kind == "rubble"):
         return False, "rubble"
-    if (source_tile.special_state == "locked" or target_tile.special_state == "locked"
-            or not source_tile.can_traverse() or not target_tile.can_traverse()):
+    if (source_tile.special_state == "locked" or not source_tile.can_traverse()
+            or (target_tile and (target_tile.special_state == "locked" or not target_tile.can_traverse()))):
         return False, "room_locked"
     if source not in reachable:
         return False, "source_unreachable"
     source_door = source_tile.doors[direction]
+    if target_tile is None:
+        return (False, "exit_already_open") if source_door else (True, "ok")
     target_door = target_tile.doors[OPPOSITE[direction]]
     if source_door and target_door:
         return False, "already_connected"
@@ -118,7 +120,7 @@ def chisel_preview(board: Board, source: Position, target: Position,
 
 def chisel_board(board: Board, source: Position, target: Position,
                   reachable: Set[Position]) -> Board:
-    """Prepare a board with one new matching doorway, leaving the original intact.
+    """Open the source wall and the target's facing wall if a room exists there.
 
     Costs, usage counts, objective activation and draw refresh belong to the
     calling session so they can be committed together with this board.
@@ -130,7 +132,8 @@ def chisel_board(board: Board, source: Position, target: Position,
     prepared = [row.copy() for row in board]
     for pos, side in ((source, direction), (target, OPPOSITE[direction])):
         tile = board[pos[0]][pos[1]]
-        assert tile is not None
+        if tile is None:
+            continue
         doors = list(tile.doors)
         doors[side] = True
         prepared[pos[0]][pos[1]] = replace(tile, doors=tuple(doors))

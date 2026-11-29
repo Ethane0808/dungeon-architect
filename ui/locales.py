@@ -15,6 +15,21 @@ def translate(text: str, language: str) -> str:
 
 
 ZH_TW = {
+    "This exit is already open. Select a card to build here.": "這個方向已有出口。可以選牌建造房間。",
+    "Choose a cell next to your room.": "請選角色上下左右相鄰的一格。",
+    "Click a neighboring room or empty cell to open a doorway.": "點相鄰房間或空格，直接鑿開出口。",
+    "Press C and click an adjacent room or empty cell to open a doorway. Cost: 2 supplies.":
+        "按 C，再點相鄰的房間或空格開門。每次花 2 補給。",
+    "Press C to open a doorway toward a room or empty cell. Cost: {cost} supplies. Floor limit: {uses}.":
+        "按 C 可打通共用牆，也可直接朝相鄰空格開門。花費 {cost} 補給，本層可用 {uses} 次。",
+    "Click an adjacent room or empty cell to open a doorway. Cost: {cost} Supplies.":
+        "點相鄰房間或空格鑿壁開門。花費 {cost} 補給。",
+    "Open an exit here. Build later. Cost: {cost} supplies.": "向這格開出口，之後可建造。花費 {cost} 補給。",
+    "Opened an exit toward {cell}.": "已朝 {cell} 開出口。",
+    "Open a path into this room. Cost: {cost} supplies.": "打通後可進入這間房。花費 {cost} 補給。",
+    "Shortcut: {steps} steps to 1. Cost: {cost} supplies. Loop: +{refund}.":
+        "路程從 {steps} 步縮為 1 步。花費 {cost} 補給，形成迴路可取回 {refund} 補給。",
+    "{action} This action will wake the guard.": "{action} 守衛會因此甦醒。",
     "Healing herbs": "療傷草藥",
     "You find healing herbs and dress your wounds.": "你找到療傷草藥，用它敷了傷口。",
     "After build": "建造後",

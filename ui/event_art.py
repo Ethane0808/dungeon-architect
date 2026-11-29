@@ -6,32 +6,6 @@ from functools import lru_cache
 from random import Random
 
 
-def vine_spires_art(source, cell_size):
-    """Set the spires into the existing floor, leaving the surrounding paving visible."""
-    art = source.subsurface(source.get_bounding_rect(min_alpha=64)).copy()
-    for y in range(art.get_height()):
-        for x in range(art.get_width()):
-            r, g, b, alpha = art.get_at((x, y))
-            if not alpha:
-                continue
-            light = (3 * r + 6 * g + b) // 10
-            if g > b and r > b:  # Olive vines, from shaded stems to sage-green tips.
-                color = (14 + light * 49 // 100, 27 + light * 58 // 100, 22 + light * 35 // 100)
-            else:  # Blue slate, in the same value range as the nearby stone passages.
-                color = (13 + light * 62 // 100, 19 + light * 67 // 100, 26 + light * 70 // 100)
-            art.set_at((x, y), (*color, alpha))
-
-    tile = pygame.Surface((cell_size, cell_size), pygame.SRCALPHA)
-    footprint = tile.get_rect().inflate(-20, -20)
-    stone = art.get_rect().fit(footprint)
-    stone.center = (tile.get_width() // 2, tile.get_height() // 2 + 2)
-    for inset, opacity in ((0, 45), (3, 76), (6, 108)):
-        shadow = pygame.Rect(stone.left - 2, stone.bottom - 13, stone.width + 5, 12)
-        pygame.draw.ellipse(tile, (11, 17, 22, opacity), shadow.inflate(-2 * inset, -inset))
-    tile.blit(pygame.transform.scale(art, stone.size), stone)
-    return tile
-
-
 def traveler_art(explorer):
     """Dress the original explorer in a travel cloak, preserving its pose and anchor."""
     cloak = explorer.copy()

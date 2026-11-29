@@ -28,6 +28,7 @@ from ui.screens import (
 MOVEMENT_KEYS = {pygame.K_UP: N, pygame.K_w: N, pygame.K_RIGHT: E, pygame.K_d: E,
                  pygame.K_DOWN: S, pygame.K_s: S, pygame.K_LEFT: W, pygame.K_a: W}
 NAV_STEP_MS = 250
+ENTRY_ANIMATION_MS = 1200
 
 
 @dataclass(frozen=True)
@@ -71,6 +72,7 @@ class GameApp:
         self.help_page = 0
         self.in_lobby = False
         self.expedition_started = False
+        self.entry_started_at: int | None = None
         self.fullscreen = fullscreen
         self.display_surface: pygame.Surface | None = None
         self.logical_surface = pygame.Surface(WINDOW_SIZE)
@@ -279,6 +281,7 @@ class GameApp:
         return True
 
     def open_lobby(self) -> None:
+        self.entry_started_at = None
         self.dodge_started = None
         self.cancel_plan()
         if isinstance(self.session, TutorialSession) or self.active_endless:
@@ -292,6 +295,8 @@ class GameApp:
     def enter_expedition(self) -> None:
         if self.terminal:
             self.restart()
+        elif not self.expedition_started:
+            self.entry_started_at = pygame.time.get_ticks()
         self.in_lobby = False
         self.expedition_started = True
 
@@ -310,6 +315,7 @@ class GameApp:
             self.in_lobby = False
 
     def _load_endless_floor(self, action):
+        previous = self.endless_run.session if self.endless_run else None
         try:
             if self.endless_run is None:
                 self.endless_run = EndlessRun(self.expedition_session)
@@ -323,6 +329,8 @@ class GameApp:
             return False
         self.difficulty_error = False
         self._show_endless_floor()
+        if action != "advance" and self.session is not previous:
+            self.entry_started_at = pygame.time.get_ticks()
         return True
 
     def _show_endless_floor(self):
@@ -353,7 +361,7 @@ class GameApp:
             self.interaction_hidden = True
             self.dodge_started = None
             self.cancel_plan()
-            self.clear_tools()
+            self.seal_direction = None
             self.message = "Rotate the room or click a highlighted cell to build."
             if self.is_mvp:
                 self._check_gameplay_tips(self.session.resources.hp, self.session.guard_pos, self.session.loops_closed)
@@ -361,7 +369,7 @@ class GameApp:
     def rotate(self, times: int = 1) -> None:
         if self.session.rotate_selected(times):
             self.cancel_plan()
-            self.clear_tools()
+            self.seal_direction = None
             self.message = "Green cells show where this rotation fits."
 
     def restart(self) -> None:
@@ -373,6 +381,7 @@ class GameApp:
         self.cancel_plan()
         self.session.restart()
         if not isinstance(self.session, TutorialSession):
+            self.entry_started_at = pygame.time.get_ticks()
             self.seen_tips.clear()
             self.context_tip = None
         self.hovered_pos = None
@@ -513,10 +522,15 @@ class GameApp:
         self.seal_direction = None
         self.chisel_mode = not self.chisel_mode
         cost = self.session.tools.emergency_chisel.cost_supplies
-        self.message = (Message("Click an adjacent room across a shared wall. Chisel costs {cost} Supplies. C cancels.", cost=cost)
+        self.message = (Message("Click an adjacent room or empty cell to open a doorway. Cost: {cost} Supplies.", cost=cost)
                         if self.chisel_mode else "Chisel cancelled. Walk or build normally.")
 
     def handle_event(self, event) -> None:
+        if self.entry_started_at is not None and event.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN):
+            playing = pygame.time.get_ticks() - self.entry_started_at < ENTRY_ANIMATION_MS
+            self.entry_started_at = None
+            if playing and (event.type == pygame.MOUSEBUTTONDOWN or event.key in (pygame.K_SPACE, pygame.K_ESCAPE)):
+                return
         if event.type == pygame.QUIT:
             self.running = False
         elif event.type in (pygame.WINDOWLEAVE, pygame.WINDOWFOCUSLOST):
@@ -691,11 +705,15 @@ class GameApp:
                 self.hovered_pos = cell
                 if self.chisel_mode:
                     event_before = self.session.current_event
+                    opening_exit = self.session.board[cell[0]][cell[1]] is None
+                    hp_before, guard_before, loops_before = self.session.resources.hp, self.session.guard_pos, self.session.loops_closed
                     ok, reason = self.session.chisel(self.session.player_pos, cell)
                     if ok:
                         self.clear_tools()
                         self.capture_event_feedback(event_before)
-                        self.message = Message("Opened matching doors toward {cell}. You can walk through.", cell=cell_label(cell))
+                        self.message = Message("Opened an exit toward {cell}." if opening_exit else
+                                               "Opened matching doors toward {cell}. You can walk through.", cell=cell_label(cell))
+                        self._check_gameplay_tips(hp_before, guard_before, loops_before)
                     else:
                         self.message = tool_message(reason)
                     return
@@ -804,6 +822,12 @@ class GameApp:
         if (self.pointer_pos is not None and self.is_mvp and not self.help_open and not self.in_lobby
                 and not self.terminal and not (isinstance(self.session, TutorialSession) and self.session.lesson == 5)):
             self.renderer.tool_hover(target, self.session, self.pointer_pos)
+        if self.entry_started_at is not None:
+            progress = (pygame.time.get_ticks() - self.entry_started_at) / ENTRY_ANIMATION_MS
+            if progress < 1:
+                self.renderer.entry_lantern(target, progress, self.session.player_pos)
+            else:
+                self.entry_started_at = None
         if target is not surface:
             viewport = display_viewport(surface.get_size())
             surface.fill((4, 8, 14))

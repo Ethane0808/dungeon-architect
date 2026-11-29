@@ -12,10 +12,11 @@ import pytest
 from engine.cards import Card, load_card_config
 from engine.demo import DEFAULT_DEMO_PATH
 from engine.endless import EndlessRun
-from engine.level import LevelConfig, SpecialRoom
+from engine.level import LevelConfig, SpecialRoom, load_level_config
 from engine.models import Tile
 from engine.mvp import GameStatus, MvpSession
 from engine.resources import Resources
+from tests.test_mvp import cross_config
 from ui.app import GameApp, NAV_STEP_MS
 from ui.locales import ZH_TW, translate
 from ui.screens import (BOARD_RECT, cache_button_rect, cache_prompt_rect, CARD_RECTS, CHISEL_RECT, END_RESTART_RECT, SEAL_RECT,
@@ -100,6 +101,28 @@ def test_remote_click_sets_plan_without_building_or_consuming_rng(screen):
     assert app.pending_plan.target == target and app.pending_plan.entry == (3, 1)
     assert app.pending_plan.path == ((3, 0), (3, 1))
     assert state(app.session) == before
+
+
+def test_build_position_preview_matches_real_guard_follow_step(screen):
+    level = replace(load_level_config(), guard_build_limit=1, rubble_count=0, spring_count=0)
+    game = MvpSession(42, cross_config(), level=level)
+    app = GameApp(game)
+    key(app, pygame.K_1)
+    click(app, cell_rect((3, 1)).center)
+    key(app, pygame.K_1)
+    landing = (3, 2)
+    app.hovered_pos = landing
+    before = state(game)
+    with patch.object(app.renderer, "build_position_preview", wraps=app.renderer.build_position_preview) as preview:
+        app.draw(screen)
+        _, player, guard = preview.call_args.args
+        assert (player, guard) == (landing, game.player_pos)
+        app.hovered_pos = game.level.core.pos
+        app.draw(screen)
+        assert preview.call_count == 1
+    assert state(game) == before
+    click(app, cell_rect(landing).center)
+    assert (game.player_pos, game.guard_pos) == (player, guard)
 
 
 def test_auto_walk_calls_mvp_move_once_per_tick_and_arrival_needs_confirmation(screen):
@@ -326,6 +349,30 @@ def labels(app, screen):
     return [call.args[1] for call in texts.call_args_list]
 
 
+def test_entry_lantern_timing_skip_and_resume(app, screen, monkeypatch):
+    now = 500
+    monkeypatch.setattr(pygame.time, "get_ticks", lambda: now)
+    app.open_lobby()
+    key(app, pygame.K_RETURN)
+    with patch.object(app.renderer, "entry_lantern", wraps=app.renderer.entry_lantern) as light:
+        app.draw(screen)
+        assert light.call_args.args[1:] == (0, app.session.player_pos)
+        assert screen.get_at((0, 0))[:3] == (7, 6, 13)
+        assert screen.get_at(cell_rect(app.session.player_pos).center)[:3] != (7, 6, 13)
+        now += 600
+        app.draw(screen)
+        assert light.call_args.args[1] == 0.5
+        now += 600
+        app.draw(screen)
+        assert light.call_count == 2 and app.entry_started_at is None
+    app.open_lobby()
+    key(app, pygame.K_RETURN)
+    assert app.entry_started_at is None
+    key(app, pygame.K_n)
+    key(app, pygame.K_SPACE)
+    assert app.entry_started_at is None and app.session.build_turn == 0
+
+
 def test_health_warning_tracks_damage_healing_and_well_use(screen):
     app = GameApp(MvpSession(seed=104, resources=Resources(2, 5, 2, 5)))
     assert {"LOW HP", "Medkit [M] heals 1 HP"} <= set(labels(app, screen))
@@ -361,6 +408,7 @@ def test_medkit_uses_supplies_without_advancing_the_turn(screen):
 
 def test_last_exit_warns_before_build_and_offers_restart_afterward(screen):
     app = GameApp(MvpSession(seed=18))
+    app.session.tool_uses["emergency_chisel"] = app.session.tools.emergency_chisel.max_uses_per_game
     for number, turns, pos in ((2, 2, (2, 0)), (2, 3, (3, 1)), (1, 0, (4, 0))):
         key(app, pygame.K_1 + number - 1)
         for _ in range(turns):
@@ -598,6 +646,19 @@ def test_locked_core_is_a_full_independent_room_and_differs_from_unlocked_core(a
     assert pygame.image.tobytes(locked, "RGBA") != pygame.image.tobytes(unlocked, "RGBA")
 
 
+def test_build_preview_warns_before_connecting_to_sealed_portal(screen):
+    level = replace(MvpSession().level, rubble_count=0, spring_count=0,
+                    core=SpecialRoom("core", (3, 2), (False, True, False, True)))
+    game = MvpSession(42, cross_config(), level=level)
+    app = GameApp(game)
+    key(app, pygame.K_1)
+    app.hovered_pos = (3, 1)
+    assert game.preview(app.hovered_pos)[0]
+    assert any("Portal sealed" in line for line in labels(app, screen))
+    assert game.place(app.hovered_pos)[0]
+    assert game.move(level.core.pos) == (False, "room_locked")
+
+
 def test_objective_checklist_updates_on_real_entry_and_shows_victory(screen):
     app = GameApp(MvpSession(seed=0, level=chain_level()))
     assert app.session.blocked  # No construction is needed; walking is still legal.
@@ -671,20 +732,56 @@ def test_invalid_chisel_click_preserves_state_and_explains_target(app, screen):
     click(app, cell_rect((3, 1)).center)
     assert app.chisel_mode
     assert state(app.session) == before
-    assert "existing" in app.message
+    assert app.message == "This exit is already open. Select a card to build here."
     app.draw(screen)
 
 
-def test_chisel_click_joins_existing_wall_pair_and_debits_once(app, screen):
+def test_chisel_opens_exit_without_a_card_then_allows_normal_build(app, screen):
+    game = app.session
+    game.board[3][1] = Tile("straight", (False, True, False, True))
+    game.board[2][1] = None
+    game.player_pos = (3, 1)
+    card = Card("dead_end", (False, True, False, False), "neutral")
+    game.draw_result = replace(game.draw_result, cards=(card, *game.draw_result.cards[1:]))
+    key(app, pygame.K_c)
+    assert game.selected_card is None
+    app.hovered_pos = (2, 1)
+    before = state(game)
+    assert "Open an exit here. Build later. Cost: 2 supplies." in labels(app, screen)
+    assert state(game) == before and not game.board[3][1].doors[0]
+    cards = game.draw_result.cards
+    click(app, cell_rect((2, 1)).center)
+    assert not app.chisel_mode and game.player_pos == (3, 1)
+    assert game.board[3][1].doors[0] and game.board[2][1] is None
+    assert game.draw_result.cards == cards and game.build_turn == 0
+    assert game.resources.supplies == 0 and game.tool_uses["emergency_chisel"] == 1
+    key(app, pygame.K_1)
+    key(app, pygame.K_r)
+    click(app, cell_rect((2, 1)).center)
+    assert game.player_pos == (2, 1) and game.board[2][1].event_resolved and game.build_turn == 1
+
+
+@pytest.mark.parametrize("detour", [False, True])
+def test_chisel_preview_and_click_show_actual_route_cost_and_reward(app, screen, detour):
     session = app.session
     session.board[3][1] = Tile("corner", (True, False, False, True))
     session.board[3][2] = Tile("dead_end", (True, False, False, False))
     session.player_pos = (3, 1)
+    if detour:
+        session.board[2][1] = Tile("corner", (False, True, True, False))
+        session.board[2][2] = Tile("corner", (False, False, True, True))
+    session.resources = session.resources.apply(supplies_delta=5)
     key(app, pygame.K_c)
+    app.hovered_pos = (3, 2)
+    before = state(session)
+    shown = " ".join(labels(app, screen))
+    assert ("Shortcut: 3 steps to 1. Cost: 2 supplies. Loop: +1." if detour else
+            "Open a path into this room. Cost: 2 supplies.") in shown
+    assert state(session) == before
     click(app, cell_rect((3, 2)).center)
     assert not app.chisel_mode
     assert session.board[3][1].doors[1] and session.board[3][2].doors[3]
-    assert session.resources.supplies == 0
+    assert session.resources.supplies == (4 if detour else 3)
     assert session.tool_uses["emergency_chisel"] == 1
     assert session.player_pos == (3, 1)
     app.draw(screen)

@@ -119,7 +119,7 @@ def test_chisel_opens_both_shared_walls_and_updates_reachable_frontier(direction
     ((0, 0), (-1, 0), "out_of_bounds"),
     ((6, 6), (6, 7), "out_of_bounds"),
     ((-1, 3), (0, 3), "out_of_bounds"),
-    ((3, 3), (3, 4), "no_room"),
+    ((3, 4), (3, 3), "no_room"),
     ((True, 3), (1, 4), "invalid_position"),
 ])
 def test_invalid_chisel_targets_are_safe(source, target, reason):

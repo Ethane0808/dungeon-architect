@@ -6,8 +6,41 @@ from functools import lru_cache
 from random import Random
 
 
+TRAVELER_FRAME_MS = 60
+TRAVELER_IDLE_MS = 3600
+TRAVELER_SIZE = (28, 35)
+
+
+def _traveler_idle_pose(sprite, angle):
+    """Breathe through the upper body while the boots stay on the ground."""
+    width, height = sprite.get_size()
+    padding, scale = 3, 4
+    hips = height - 4
+    breath = (1 - cos(angle)) / 2
+    sway = .65 * sin(angle)
+    source = pygame.transform.scale(sprite, (width * scale, height * scale))
+    canvas = pygame.Surface(((width + padding * 2) * scale,
+                             (height + padding * 2) * scale), pygame.SRCALPHA)
+    for y in range(hips):
+        weight = 1 - y / hips
+        next_weight = 1 - (y + 1) / hips
+        top = round((padding + y - 2 * breath * weight) * scale)
+        bottom = round((padding + y + 1 - 2 * breath * next_weight) * scale)
+        chest = max(0, 1 - abs(y - height * .52) / (height * .24))
+        expansion = 1.8 * breath * chest
+        left = round((padding + sway * weight - expansion / 2) * scale)
+        strip = source.subsurface((0, y * scale, width * scale, scale))
+        canvas.blit(pygame.transform.scale(strip, (round((width + expansion) * scale), bottom - top)),
+                    (left, top))
+    pose = pygame.transform.smoothscale(canvas, (width + padding * 2, height + padding * 2))
+    pose.blit(sprite, (padding, padding + hips), (0, hips, width, height - hips))
+    size = (round(pose.get_width() * TRAVELER_SIZE[0] / width),
+            round(pose.get_height() * TRAVELER_SIZE[1] / height))
+    return pygame.transform.scale(pose, size)
+
+
 def traveler_art(explorer):
-    """Dress the original explorer in a travel cloak, preserving its pose and anchor."""
+    """Dress the explorer and precompute readable breathing and lantern light."""
     cloak = explorer.copy()
     for y in range(cloak.get_height()):
         for x in range(cloak.get_width()):
@@ -31,33 +64,38 @@ def traveler_art(explorer):
 
     frames = []
     lights = []
-    for phase in range(24):
-        angle = phase * tau / 24
+    frame_count = TRAVELER_IDLE_MS // TRAVELER_FRAME_MS
+    for phase in range(frame_count):
+        angle = phase * TRAVELER_FRAME_MS / 1800 * tau
         wave = .75 * sin(angle) + .25 * sin(3 * angle + .5)
         frame = cloak.copy()
         frame.set_at((3, 17), "#fff1a3" if wave > 0 else "#ffbf5a")
         frame.set_at((2, 16), "#fff6c7" if wave > .35 else "#ffd17b")
-        # Cast light onto the pavement separately so the traveler keeps its native bounds.
-        light = pygame.Surface((64, 60), pygame.SRCALPHA)
-        lamp_x, lamp_y = (light.get_width() - cloak.get_width()) // 2 + 3, 35
-        for radius in range(22, 0, -1):
-            strength = (1 - radius / 23) ** 1.6
+        # Keep the flame and ground pool aligned with the displayed sprite.
+        light = pygame.Surface((80, 76), pygame.SRCALPHA)
+        lamp_x = light.get_width() // 2 - TRAVELER_SIZE[0] // 2 + round(3 * TRAVELER_SIZE[0] / cloak.get_width())
+        lamp_y = light.get_height() // 2 - TRAVELER_SIZE[1] // 2 + round(17 * TRAVELER_SIZE[1] / cloak.get_height())
+        glow_radius = round(27 * TRAVELER_SIZE[0] / 32)
+        for radius in range(glow_radius, 0, -1):
+            strength = (1 - radius / (glow_radius + 1)) ** 1.6
             pygame.draw.circle(light, (255, 182, 82, round((145 + 20 * wave) * strength)),
                                (lamp_x, lamp_y), radius)
-        pool = pygame.Surface((56, 18), pygame.SRCALPHA)
+        pool = pygame.Surface((round(68 * TRAVELER_SIZE[0] / 32),
+                               round(18 * TRAVELER_SIZE[1] / 40)), pygame.SRCALPHA)
         for inset in range(8):
             pygame.draw.ellipse(pool, (255, 181, 82, round((5 + 5 * inset) * (1 + .15 * wave))),
                                 pool.get_rect().inflate(-4 * inset, -2 * inset))
-        light.blit(pool, (0, 40))
+        light.blit(pool, ((light.get_width() - pool.get_width()) // 2,
+                          light.get_height() // 2 + TRAVELER_SIZE[1] // 2 - pool.get_height() // 2))
         for offset, drift in ((0, -1), (11, 1)):
-            age = (phase + offset) % 24
+            age = (phase * TRAVELER_FRAME_MS / 75 + offset) % 24
             opacity = round(175 * sin(age * tau / 48))
             x = lamp_x - 3 + round(drift * age / 6 + 1.5 * sin(age / 4))
             pygame.draw.line(light, (255, 207, 117, opacity), (x, lamp_y - 3 - age),
                              (x, lamp_y - 2 - age))
-        frames.append(frame)
+        frames.append(_traveler_idle_pose(frame, phase * tau / frame_count))
         lights.append(light)
-    return cloak, tuple(frames), tuple(lights)
+    return pygame.transform.scale(cloak, TRAVELER_SIZE), tuple(frames), tuple(lights)
 
 
 @lru_cache(maxsize=1)

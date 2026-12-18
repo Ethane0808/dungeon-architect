@@ -1,0 +1,152 @@
+{
+  "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "retrieved_on": "2026-12-17",
+  "assets": [
+    {
+      "path": "music/sunset_walk.ogg",
+      "title": "Sunset Walk",
+      "author": "Kilua Boy (KiluaBoy)",
+      "source": "https://opengameart.org/content/sunset-walk-ambient-quiet-sweet-loop",
+      "download": "https://opengameart.org/sites/default/files/SunsetWalk.ogg",
+      "original_file": "SunsetWalk.ogg",
+      "license": "CC0-1.0",
+      "sha256": "1d230721e6200276065b913e44943d0e0503af88fc2dd793be1249738e06d98c",
+      "modifications": "Renamed only. Volume is adjusted during playback."
+    },
+    {
+      "path": "sfx/click.ogg",
+      "author": "Kenney Vleugels (Kenney.nl)",
+      "source": "https://kenney.nl/assets/interface-sounds",
+      "original_file": "Audio/click_001.ogg",
+      "license": "CC0-1.0",
+      "sha256": "ccfb7fa0cccdd9faec0eb16033c732b1e308d139d80f799161495d58f7adcdb9",
+      "modifications": "Renamed only. Volume is adjusted during playback."
+    },
+    {
+      "path": "sfx/select.ogg",
+      "author": "Kenney Vleugels (Kenney.nl)",
+      "source": "https://kenney.nl/assets/interface-sounds",
+      "original_file": "Audio/select_001.ogg",
+      "license": "CC0-1.0",
+      "sha256": "aec0c31ea934a35936ae0d2ab8fac8123c93aa5647f935853a58dbaf90278b7a",
+      "modifications": "Renamed only. Volume is adjusted during playback."
+    },
+    {
+      "path": "sfx/rotate.ogg",
+      "author": "Kenney Vleugels (Kenney.nl)",
+      "source": "https://kenney.nl/assets/interface-sounds",
+      "original_file": "Audio/click_002.ogg",
+      "license": "CC0-1.0",
+      "sha256": "adcd1f4adc35f1b41bc1b5bbefeff7aa44f2f3f0d96d3199b544140c7c1e761c",
+      "modifications": "Renamed only. Volume is adjusted during playback."
+    },
+    {
+      "path": "sfx/heal.ogg",
+      "author": "Kenney Vleugels (Kenney.nl)",
+      "source": "https://kenney.nl/assets/interface-sounds",
+      "original_file": "Audio/glass_001.ogg",
+      "license": "CC0-1.0",
+      "sha256": "183eebee20eb0a532b0b85104d139cbf2673eb66d95c3cc733ac9ea98362e7e8",
+      "modifications": "Renamed only. Volume is adjusted during playback."
+    },
+    {
+      "path": "sfx/altar.ogg",
+      "author": "Kenney Vleugels (Kenney.nl)",
+      "source": "https://kenney.nl/assets/interface-sounds",
+      "original_file": "Audio/confirmation_002.ogg",
+      "license": "CC0-1.0",
+      "sha256": "33b17a9a9a2397c62b285c52c33a907fdffb476909c99e42dde603f6a7a8b12c",
+      "modifications": "Renamed only. Volume is adjusted during playback."
+    },
+    {
+      "path": "sfx/loop.ogg",
+      "author": "Kenney Vleugels (Kenney.nl)",
+      "source": "https://kenney.nl/assets/interface-sounds",
+      "original_file": "Audio/confirmation_001.ogg",
+      "license": "CC0-1.0",
+      "sha256": "063564703b6094d70718a3e787a55cc9141611e4ecd6b6637f8828f79b4a8c3a",
+      "modifications": "Renamed only. Volume is adjusted during playback."
+    },
+    {
+      "path": "sfx/hurt.ogg",
+      "author": "Kenney Vleugels (Kenney.nl)",
+      "source": "https://kenney.nl/assets/interface-sounds",
+      "original_file": "Audio/back_001.ogg",
+      "license": "CC0-1.0",
+      "sha256": "07db973f79f6ae0f2edc34561e7592e24d0577455919fb602cb8ecc0da991dcf",
+      "modifications": "Renamed only. Volume is adjusted during playback."
+    },
+    {
+      "path": "sfx/portal.ogg",
+      "author": "Kenney Vleugels (Kenney.nl)",
+      "source": "https://kenney.nl/assets/interface-sounds",
+      "original_file": "Audio/open_001.ogg",
+      "license": "CC0-1.0",
+      "sha256": "a27c6bb0df7da1e6af5dd5937593c98bc58b6e513f42fe6a3254cd6a6949c648",
+      "modifications": "Renamed only. Volume is adjusted during playback."
+    },
+    {
+      "path": "sfx/build.ogg",
+      "author": "Kenney Vleugels (Kenney.nl)",
+      "source": "https://kenney.nl/assets/rpg-audio",
+      "original_file": "Audio/bookPlace1.ogg",
+      "license": "CC0-1.0",
+      "sha256": "26f3ce60fbde85b678b0ad7f6624d80535fe540d88232ad1e38e47a96662d977",
+      "modifications": "Renamed only. Volume is adjusted during playback."
+    },
+    {
+      "path": "sfx/step_1.ogg",
+      "author": "Kenney Vleugels (Kenney.nl)",
+      "source": "https://kenney.nl/assets/rpg-audio",
+      "original_file": "Audio/footstep00.ogg",
+      "license": "CC0-1.0",
+      "sha256": "6fe61ef1fc3bcf0e253bf2eb64759db6cb69e2fe452f4d88cc597ecf78a3d601",
+      "modifications": "Renamed only. Volume is adjusted during playback."
+    },
+    {
+      "path": "sfx/step_2.ogg",
+      "author": "Kenney Vleugels (Kenney.nl)",
+      "source": "https://kenney.nl/assets/rpg-audio",
+      "original_file": "Audio/footstep01.ogg",
+      "license": "CC0-1.0",
+      "sha256": "313472dba31fd0c855376069fa368bb5a198c27251cc8398ef464578b7047a4c",
+      "modifications": "Renamed only. Volume is adjusted during playback."
+    },
+    {
+      "path": "sfx/tool.ogg",
+      "author": "Kenney Vleugels (Kenney.nl)",
+      "source": "https://kenney.nl/assets/rpg-audio",
+      "original_file": "Audio/metalLatch.ogg",
+      "license": "CC0-1.0",
+      "sha256": "ba9ba60b172b3ebc131a940f25793cd2e207aca7af73dc80d637277f060f1708",
+      "modifications": "Renamed only. Volume is adjusted during playback."
+    },
+    {
+      "path": "sfx/supply.ogg",
+      "author": "Kenney Vleugels (Kenney.nl)",
+      "source": "https://kenney.nl/assets/rpg-audio",
+      "original_file": "Audio/handleCoins.ogg",
+      "license": "CC0-1.0",
+      "sha256": "8a91f969e932df709df80ee124d86a51389eed9b67f22e5e716bc2bbf60d8dab",
+      "modifications": "Renamed only. Volume is adjusted during playback."
+    },
+    {
+      "path": "sfx/victory.ogg",
+      "author": "Kenney Vleugels (Kenney.nl)",
+      "source": "https://kenney.nl/assets/music-jingles",
+      "original_file": "Audio/Pizzicato jingles/jingles_PIZZI01.ogg",
+      "license": "CC0-1.0",
+      "sha256": "3f8f2534a297d19386c233a7ee4fa8737cc40870dd206010263760e1983dde46",
+      "modifications": "Renamed only. Volume is adjusted during playback."
+    },
+    {
+      "path": "sfx/defeat.ogg",
+      "author": "Kenney Vleugels (Kenney.nl)",
+      "source": "https://kenney.nl/assets/music-jingles",
+      "original_file": "Audio/Pizzicato jingles/jingles_PIZZI02.ogg",
+      "license": "CC0-1.0",
+      "sha256": "4967dc3cd31257716f455ef50f8980378726ce086954c7a5563c0c57ee129e3e",
+      "modifications": "Renamed only. Volume is adjusted during playback."
+    }
+  ]
+}

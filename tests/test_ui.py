@@ -13,7 +13,7 @@ from engine.directions import DIRECTIONS, OPPOSITE, neighbor_pos, rotate_doors
 from engine.models import Tile, make_empty_board
 from engine.resources import Resources
 from engine.events import EventNotification
-from ui.event_art import event_effect
+from ui.event_art import TRAVELER_FRAME_MS, TRAVELER_IDLE_MS, event_effect
 from tests.test_events import category_session
 from ui.app import GameApp, display_viewport
 from ui.screens import (
@@ -132,6 +132,44 @@ def test_lobby_scaled_clicks_guide_and_resume(app):
     key(app, pygame.K_2)
     key(app, pygame.K_RETURN)
     assert not app.in_lobby and app.session.selected_index == 0
+
+
+@pytest.mark.parametrize("language", ["en", "zh-TW"])
+def test_active_lobby_effects_animate_without_covering_menu_or_changing_game(app, screen, monkeypatch, language):
+    now = 0
+    monkeypatch.setattr(pygame.time, "get_ticks", lambda: now)
+    if app.renderer.language != language:
+        app.renderer.toggle_language()
+    app.open_lobby()
+    before = deepcopy((app.session.board, app.session.player_pos, app.session.resources,
+                       app.session.draw_result, app.session.build_turn, app.session.rng.getstate()))
+    app.draw(screen)
+    first = pygame.image.tobytes(screen, "RGB")
+    # The gate is green and the two crystals are amethyst from the first frame.
+    red, green, blue, _ = screen.get_at((380, 405))
+    assert green > red and green > blue
+    for x in (222, 538):
+        red, green, blue, _ = screen.get_at((x, 432))
+        assert blue > green
+    regions = (pygame.Rect(340, 325, 80, 120), pygame.Rect(178, 360, 88, 130),
+               pygame.Rect(494, 360, 88, 130))
+    artwork = [pygame.image.tobytes(screen.subsurface(rect), "RGB") for rect in regions]
+    menu_rect = pygame.Rect(690, 190, 330, 456)
+    menu = pygame.image.tobytes(screen.subsurface(menu_rect), "RGB")
+    app.draw(screen)
+    assert pygame.image.tobytes(screen, "RGB") == first
+    now = 950
+    app.draw(screen)
+    for rect, earlier in zip(regions, artwork):
+        assert pygame.image.tobytes(screen.subsurface(rect), "RGB") != earlier
+    assert pygame.image.tobytes(screen.subsurface(menu_rect), "RGB") == menu
+    key(app, pygame.K_RETURN)
+    assert not app.in_lobby
+    key(app, pygame.K_l)
+    app.draw(screen)
+    assert app.in_lobby
+    assert (app.session.board, app.session.player_pos, app.session.resources,
+            app.session.draw_result, app.session.build_turn, app.session.rng.getstate()) == before
 
 
 def test_scaled_display_preserves_aspect_ratio_and_maps_pointer(app):
@@ -500,13 +538,15 @@ def test_rendered_door_edges_match_rotated_model(app, screen, doors, turns):
 
 
 def explorer_color(app):
-    sprite = app.renderer.objects["explorer"]
+    phase = pygame.time.get_ticks() // TRAVELER_FRAME_MS % len(app.renderer.traveler_frames)
+    sprite = app.renderer.traveler_frames[phase]
     ink = sprite.get_at(sprite.get_rect().center)
     assert ink.a >= 250
     return pytest.approx(ink[:3], abs=255 - ink.a)
 
 
-def test_player_marker_moves_to_new_room_immediately(app, screen):
+def test_player_marker_moves_to_new_room_immediately(app, screen, monkeypatch):
+    monkeypatch.setattr(pygame.time, "get_ticks", lambda: 975)
     old_pos = app.session.player_pos
     option = select_legal(app)
     click(app, cell_rect(option.pos).center)
@@ -519,7 +559,8 @@ def test_player_marker_moves_to_new_room_immediately(app, screen):
     (pygame.K_UP, 0), (pygame.K_w, 0), (pygame.K_RIGHT, 1), (pygame.K_d, 1),
     (pygame.K_DOWN, 2), (pygame.K_s, 2), (pygame.K_LEFT, 3), (pygame.K_a, 3),
 ])
-def test_walking_keys_resolve_entry_and_update_the_player_marker(app, screen, code, direction):
+def test_walking_keys_resolve_entry_and_update_the_player_marker(app, screen, monkeypatch, code, direction):
+    monkeypatch.setattr(pygame.time, "get_ticks", lambda: 975)
     session = app.session = category_session("supply")
     session.board = make_empty_board()
     session.player_pos = (3, 3)
@@ -535,6 +576,41 @@ def test_walking_keys_resolve_entry_and_update_the_player_marker(app, screen, co
     assert (session.draw_result, session.build_turn, session.rng.getstate()) == before
     app.draw(screen)
     assert screen.get_at(cell_rect(pos).center)[:3] == explorer_color(app)
+
+
+def test_idle_poses_move_the_body_while_keeping_feet_planted(app):
+    frames = app.renderer.traveler_frames
+    assert app.renderer.objects["explorer"].get_size() == (28, 35)
+    neutral = frames[0]
+    boots = pygame.Rect(0, neutral.get_bounding_rect().bottom - 4, neutral.get_width(), 4)
+    feet = pygame.image.tobytes(neutral.subsurface(boots), "RGBA")
+    # Sample the hood and shoulders, excluding the independently flickering lamp.
+    upper_body = pygame.Rect(neutral.get_width() // 2 - 4, 1, 8, 11)
+    poses = set()
+    for frame in frames:
+        assert pygame.image.tobytes(frame.subsurface(boots), "RGBA") == feet
+        poses.add(pygame.image.tobytes(frame.subsurface(upper_body), "RGBA"))
+    assert len(poses) > 2
+    bounds = [frame.get_bounding_rect(min_alpha=128) for frame in frames]
+    assert max(box.top for box in bounds) - min(box.top for box in bounds) >= 3
+    assert max(box.width for box in bounds) - min(box.width for box in bounds) >= 2
+    assert len({box.bottom for box in bounds}) == 1
+
+
+def test_idle_animation_loops_without_advancing_the_game(app, screen, monkeypatch):
+    before = deepcopy((app.session.board, app.session.player_pos, app.session.resources,
+                       app.session.draw_result, app.session.build_turn, app.session.rng.getstate()))
+    player = cell_rect(app.session.player_pos)
+    head = pygame.Rect(player.centerx - 4, player.centery - 13, 8, 11)
+    snapshots = []
+    for now in (0, TRAVELER_IDLE_MS // 4, TRAVELER_IDLE_MS):
+        monkeypatch.setattr(pygame.time, "get_ticks", lambda: now)
+        app.draw(screen)
+        snapshots.append(pygame.image.tobytes(screen.subsurface(head), "RGB"))
+    assert snapshots[0] != snapshots[1]
+    assert snapshots[0] == snapshots[2]
+    assert (app.session.board, app.session.player_pos, app.session.resources,
+            app.session.draw_result, app.session.build_turn, app.session.rng.getstate()) == before
 
 
 def test_clicking_existing_adjacent_room_walks_without_repeated_rewards(app, screen):

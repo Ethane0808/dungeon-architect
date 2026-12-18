@@ -15,6 +15,10 @@ def translate(text: str, language: str) -> str:
 
 
 ZH_TW = {
+    "Music ON [F3]": "音樂開 [F3]",
+    "Music OFF [F3]": "音樂關 [F3]",
+    "SFX ON [F4]": "音效開 [F4]",
+    "SFX OFF [F4]": "音效關 [F4]",
     "This exit is already open. Select a card to build here.": "這個方向已有出口。可以選牌建造房間。",
     "Choose a cell next to your room.": "請選角色上下左右相鄰的一格。",
     "Click a neighboring room or empty cell to open a doorway.": "點相鄰房間或空格，直接鑿開出口。",

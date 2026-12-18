@@ -11,7 +11,13 @@ from engine.tutorial import TutorialSession
 from engine.messages import Message
 from engine.directions import DIRECTIONS, OPPOSITE, neighbor_pos
 from ui.locales import translate
-from ui.event_art import chest_frames, event_effect, event_sprites, fit_sprites, mist_texture, portal_effect, traveler_art
+from ui.end_animation import END_PANEL_DELAY_MS, EndAnimation, end_panel_ready
+from ui.lobby_art import LOBBY_GATE_RECT, LobbyEffects
+from ui.scene_art import dress_floor, ground_glow, ground_shadow, panel_slab
+from ui.event_art import (
+    TRAVELER_FRAME_MS, TRAVELER_SIZE, chest_frames, event_effect, event_sprites, fit_sprites,
+    mist_texture, portal_effect, traveler_art,
+)
 from engine.models import BOARD_SIZE
 from engine.navigation import shortest_path
 from engine.placement import frontier_cells, loops_closed_by_room, reachable_rooms
@@ -41,6 +47,8 @@ EVENT_FEEDBACK_MS = 2400
 CHEST_OPEN_MS = 550
 LOBBY_RECT = pygame.Rect(885, 24, 85, 40)
 LANGUAGE_RECT = pygame.Rect(800, 24, 78, 40)
+MUSIC_RECT = pygame.Rect(1004, 714, 116, 24)
+SFX_RECT = pygame.Rect(1132, 714, 116, 24)
 ENTER_RECT = pygame.Rect(704, 372, 294, 54)
 GUIDE_RECT = pygame.Rect(704, 442, 294, 42)
 EXIT_RECT = pygame.Rect(704, 496, 294, 42)
@@ -74,13 +82,13 @@ GUIDE_PAGES = (
     )),
 )
 
-BACKGROUND = (12, 12, 28)
-PANEL = (33, 32, 56)
-RECESS = (21, 23, 43)
-LINE = (77, 75, 111)
-STEEL = (125, 143, 188)
-TEXT = (232, 231, 248)
-MUTED = (177, 180, 207)
+BACKGROUND = (10, 15, 24)
+PANEL = (29, 36, 50)
+RECESS = (19, 26, 38)
+LINE = (70, 83, 102)
+STEEL = (145, 163, 182)
+TEXT = (235, 233, 222)
+MUTED = (174, 185, 198)
 TEAL = (56, 210, 232)
 GOLD = (255, 210, 91)
 RED = (255, 99, 108)
@@ -239,23 +247,10 @@ def tool_message(reason: str) -> str:
 
 
 def stone_frame(surface, rect, fill=PANEL, edge=LINE, cut=6):
-    """Inset slab with clipped corners and a single light-catching bevel."""
+    """Carved slate and brass shared by cards, buttons and information panels."""
     r = pygame.Rect(rect)
-    l, t, b = r.left, r.top, r.bottom - 1
-    right = r.right - 1
-    points = [(l + cut, t), (right - cut, t), (right, t + cut), (right, b - cut),
-              (right - cut, b), (l + cut, b), (l, b - cut), (l, t + cut)]
-    pygame.draw.polygon(surface, fill, points)
-    pygame.draw.polygon(surface, edge, points, 1)
-    # Keep the relief inside the panel, clear of neighboring controls.
-    shadow = tuple(channel * 2 // 3 for channel in fill)
-    pygame.draw.lines(surface, shadow, False,
-                      [(l + cut, b - 1), (right - cut, b - 1), (right - 1, b - cut), (right - 1, t + cut)])
-    pygame.draw.line(surface, STEEL if edge == LINE else edge, (l + cut, t), (right - cut, t))
-    if r.width >= 140 and r.height >= 42:
-        for x in (l + cut, right - cut):
-            pygame.draw.line(surface, shadow, (x - 1, t + 4), (x + 1, t + 4), 2)
-            surface.set_at((x, t + 3), edge)
+    slab = panel_slab(r.size, tuple(fill), tuple(edge), cut, STEEL if edge == LINE else tuple(edge))
+    surface.blit(slab, r)
 
 
 class GameRenderer:
@@ -272,7 +267,8 @@ class GameRenderer:
         room_dir = Path(__file__).resolve().parents[1] / "assets" / "rooms"
         pavement = pygame.image.load(room_dir.parent / "board" / "ruin-pavement.png")
         self.entry_shade = pygame.Surface((WINDOW_SIZE[0] // 4, WINDOW_SIZE[1] // 4), pygame.SRCALPHA)
-        self.board_floor = pygame.transform.smoothscale(pavement, BOARD_RECT.size)
+        self.end_animation = EndAnimation(WINDOW_SIZE)
+        self.board_floor = dress_floor(pygame.transform.smoothscale(pavement, BOARD_RECT.size), CELL_SIZE)
         self.backdrop = pygame.Surface(WINDOW_SIZE)
         self.backdrop.fill(BACKGROUND)
         masonry = pavement.copy()
@@ -309,6 +305,9 @@ class GameRenderer:
                         for path in (room_dir.parent / "objects").glob("*.png")}
         guard_art = self.objects["patrol-guard"]
         self.objects["explorer"], self.traveler_frames, self.lantern_lights = traveler_art(self.objects["explorer"])
+        self.traveler_shadow = ground_shadow((round(TRAVELER_SIZE[0] * 1.3), round(TRAVELER_SIZE[1] * .35)))
+        self.guard_shadow = ground_shadow((46, 16))
+        self.altar_glow = ground_glow((72, 66), (175, 117, 238))
         self.explorer_preview = self.objects["explorer"].copy()
         self.explorer_preview.set_alpha(175)
         bounds = guard_art.get_bounding_rect(min_alpha=64)
@@ -494,19 +493,15 @@ class GameRenderer:
             for y in (310, 348, 386):
                 pygame.draw.line(hall, LINE, (x - 8, y), (x + 8, y))
                 pygame.draw.line(hall, BACKGROUND, (x - 7, y + 1), (x + 7, y + 1))
-        gate = self.objects["core-locked"]
-        gate = pygame.transform.scale(gate, (140, 180))
-        hall.blit(gate, gate.get_rect(midbottom=(380, 482)))
+        gate = pygame.transform.scale(self.objects["core-unlocked"], LOBBY_GATE_RECT.size)
+        hall.blit(gate, LOBBY_GATE_RECT)
         for step in range(4):
             stone_frame(hall, (220 - step * 10, 487 + step * 13, 320 + step * 20, 14), cut=3)
         for x in (222, 538):
-            aura = pygame.Surface((140, 120), pygame.SRCALPHA)
-            for radius in range(59, 0, -2):
-                pygame.draw.circle(aura, (173, 119, 234, (60 - radius) * 2), (70, 60), radius)
-            hall.blit(aura, aura.get_rect(center=(x, 444)))
             lamp = pygame.transform.scale2x(self.objects["altar_a-activated"])
             hall.blit(lamp, lamp.get_rect(midbottom=(x, 488)))
         pygame.draw.line(hall, LINE, (640, 187), (640, 553))
+        self.lobby_effects = LobbyEffects(self.objects["altar_a-activated"])
 
     def toggle_language(self):
         self.language = "zh-TW" if self.language == "en" else "en"
@@ -522,6 +517,17 @@ class GameRenderer:
         label = "繁中 F2" if self.language == "en" else "EN  F2"
         text = self.chinese_fonts[2].render(label, True, TEXT)
         surface.blit(text, text.get_rect(center=LANGUAGE_RECT.center))
+
+    def audio_controls(self, surface, music_enabled, effects_enabled):
+        for rect, enabled, on, off in (
+            (MUSIC_RECT, music_enabled, "Music ON [F3]", "Music OFF [F3]"),
+            (SFX_RECT, effects_enabled, "SFX ON [F4]", "SFX OFF [F4]"),
+        ):
+            stone_frame(surface, rect, RECESS, TEAL if enabled else LINE, cut=4)
+            label = self.fit_text(on if enabled else off, rect.width - 10, self.small_font)
+            pos = (rect.centerx - self.small_font.size(label)[0] // 2,
+                   rect.centery - self.small_font.get_height() // 2)
+            self.text(surface, label, pos, TEXT if enabled else MUTED, self.small_font)
 
     def draw_title(self, surface):
         title = self.english_title if self.language == "en" else self.chinese_title
@@ -548,6 +554,7 @@ class GameRenderer:
 
     def lobby(self, surface, seed, started, terminal, *, show_endless=False, resume_endless=False):
         surface.blit(self.lobby_backdrop, (0, 0))
+        self.lobby_effects.draw(surface, pygame.time.get_ticks())
         self.draw_title(surface)
         self.text(surface, "Expedition Hall", (704, 205), TEXT, self.title_font)
         self.wrapped_text(surface, "Activate the altars and enter the sealed core.",
@@ -693,7 +700,7 @@ class GameRenderer:
         self.tile_art(surface, rect, tile.doors)
         kind = tile.kind if tile.kind in ("spring", "bell") else tile.event_icon
         art = self.spent_encounters if tile.event_resolved and not tile.special_state else self.encounter_art
-        center = (rect.centerx + 19, rect.centery + 9) if occupied else rect.center
+        center = (rect.centerx + 23, rect.centery + 20) if occupied else rect.center
         sprite = art[kind]
         surface.blit(sprite, sprite.get_rect(center=center))
 
@@ -768,7 +775,7 @@ class GameRenderer:
                       (rect.x, rect.y + index * spacing), color, font)
 
     def button(self, surface, rect, label, enabled=True, icon=None):
-        stone_frame(surface, rect, (46, 44, 74) if enabled else RECESS)
+        stone_frame(surface, rect, (39, 49, 65) if enabled else RECESS)
         label_surface = self.font.render(self.t(label), True, TEXT if enabled else MUTED)
         label_rect = label_surface.get_rect(center=rect.center)
         if icon is not None:
@@ -855,7 +862,7 @@ class GameRenderer:
         if active and 0 <= age_ms < CHEST_OPEN_MS:
             frame = self.chest_frames[min(3, age_ms * 4 // CHEST_OPEN_MS)]
         rect = cell_rect(pos)
-        center = (rect.centerx + 19, rect.centery + 10) if pos == player_pos else rect.center
+        center = (rect.centerx + 24, rect.centery + 22) if pos == player_pos else rect.center
         surface.blit(frame, frame.get_rect(center=center))
 
     def cache_prompt(self, surface, session):
@@ -1093,7 +1100,7 @@ class GameRenderer:
              seal_direction: int | None = None, chisel_mode: bool = False,
              help_open: bool = False, help_page: int = 0, event_feedback=None, feedback_age: int = 0,
              pending_plan=None, auto_walking: bool = False, nav_pause_reason: str | None = None,
-             endless=None):
+             endless=None, end_elapsed_ms: int = 0):
         mvp = hasattr(session, "level")
         fog = mvp and session.fog_turns > 0
         if fog and hovered_pos is not None and not session.visible(hovered_pos):
@@ -1146,7 +1153,7 @@ class GameRenderer:
             planning = set()
             frontier = set()
         altar_positions = {altar.pos: index + 1 for index, altar in enumerate(session.level.altars)} if mvp else {}
-        lantern_phase = pygame.time.get_ticks() // 75 % len(self.traveler_frames)
+        traveler_phase = pygame.time.get_ticks() // TRAVELER_FRAME_MS % len(self.traveler_frames)
         surface.blit(self.board_floor, BOARD_RECT)
         for row in range(BOARD_SIZE):
             for col in range(BOARD_SIZE):
@@ -1168,9 +1175,11 @@ class GameRenderer:
                     if tile.kind in ("rubble", "spring", "bell") or tile.event_icon in ENCOUNTERS:
                         self.terrain_art(surface, rect, tile, pos == session.player_pos)
                     else:
+                        if special in ("altar_a-activated", "altar_b-activated"):
+                            surface.blit(self.altar_glow, self.altar_glow.get_rect(center=rect.center))
                         self.tile_art(surface, rect, tile.doors, color, special=special)
                     if pos == session.player_pos:
-                        light = self.lantern_lights[lantern_phase]
+                        light = self.lantern_lights[traveler_phase]
                         surface.blit(light, light.get_rect(center=rect.center))
                     if tile.kind == "start":
                         self.text(surface, "S", (rect.left + 7, rect.top + 5), GOLD, self.small_font)
@@ -1202,7 +1211,7 @@ class GameRenderer:
                     elif tile.event_icon not in ENCOUNTERS and (marker := persistent_event_marker(tile)) is not None and (
                         icon := self.room_events.get(marker)
                     ) is not None:
-                        center = (rect.centerx + 17, rect.centery + 9) if pos == session.player_pos else rect.center
+                        center = (rect.centerx + 24, rect.centery + 21) if pos == session.player_pos else rect.center
                         surface.blit(icon, icon.get_rect(center=center))
                     elif tile.event_category and tile.event_category != "neutral":
                         pygame.draw.circle(surface, MUTED, (rect.right - 9, rect.bottom - 9), 3)
@@ -1406,9 +1415,13 @@ class GameRenderer:
                 pygame.draw.polygon(surface, GOLD, arrow)
                 pygame.draw.polygon(surface, RECESS, arrow, width=2)
             center = guard.center if session.player_pos != session.guard_pos else (guard.right - 23, guard.top + 26)
+            shadow_center = (center[0], center[1] + self.guard_sprite.get_height() // 2 - 3)
+            surface.blit(self.guard_shadow, self.guard_shadow.get_rect(center=shadow_center))
             surface.blit(self.guard_sprite, self.guard_sprite.get_rect(center=center))
         player_center = cell_rect(session.player_pos).center
-        explorer = self.traveler_frames[lantern_phase]
+        shadow_center = (player_center[0], player_center[1] + TRAVELER_SIZE[1] // 2 - 3)
+        surface.blit(self.traveler_shadow, self.traveler_shadow.get_rect(center=shadow_center))
+        explorer = self.traveler_frames[traveler_phase]
         surface.blit(explorer, explorer.get_rect(center=player_center))
         if mvp and not (chisel_mode or terminal or help_open):
             destination = hovered_pos
@@ -1432,7 +1445,7 @@ class GameRenderer:
         for index, card in enumerate(session.draw_result.cards):
             rect = CARD_RECTS[index]
             selected = session.selected_index == index
-            stone_frame(surface, rect, (45, 39, 67) if selected else PANEL,
+            stone_frame(surface, rect, (40, 48, 60) if selected else PANEL,
                         GOLD if selected else LINE, cut=10)
             stone_frame(surface, (rect.x + 9, rect.y + 23, 98, 98), RECESS, cut=10)
             if selected:
@@ -1523,27 +1536,37 @@ class GameRenderer:
                           RED if session.blocked or seals_exits else TEXT)
         footer = ("1/2/3 Select  R/Q Rotate  Click Build/Plan  G Go  Enter Build  Esc Cancel/Quit  F Seal  C Chisel  H Help  N Restart"
                   if mvp else "1/2/3 Select  R/Q Rotate  Click Build/Walk  Arrows/WASD Walk  F11 Fullscreen  N Restart  Esc Quit")
-        self.text(surface, footer,
-                  (30, 719), MUTED, self.small_font)
+        footer_x = 160 if endless and not terminal else 30
+        self.text(surface, self.fit_text(footer, MUSIC_RECT.left - footer_x - 20, self.small_font),
+                  (footer_x, 719), MUTED, self.small_font)
         if endless and not terminal:
-            self.text(surface, "X ends the run", (1060, 719), MUTED, self.small_font)
+            self.text(surface, "X ends the run", (30, 719), MUTED, self.small_font)
         if event_feedback is not None and not terminal and (not fog or session.visible(event_feedback.pos)):
             avoid = cache_prompt_rect(session.player_pos) if session.trapped_cache else None
             self.event_toast(surface, event_feedback, feedback_age, avoid)
         if terminal:
             shade = pygame.Surface(WINDOW_SIZE, pygame.SRCALPHA)
-            shade.fill((5, 11, 17, 205))
+            panel_ready = end_panel_ready(session.status, end_elapsed_ms)
+            opacity = 205 if panel_ready else round(205 * max(0, end_elapsed_ms) / END_PANEL_DELAY_MS)
+            shade.fill((5, 11, 17, opacity))
             surface.blit(shade, (0, 0))
+            self.end_animation.backdrop(surface, session.status, end_elapsed_ms,
+                                       cell_rect(session.player_pos).center)
+            if not panel_ready:
+                seal = self.objects["core-unlocked" if session.status == "WON" else "core-locked"]
+                self.end_animation.emblem(surface, session.status, end_elapsed_ms,
+                                         cell_rect(session.player_pos).center, seal)
+        if terminal and end_panel_ready(session.status, end_elapsed_ms):
             panel = pygame.Rect(260, 220, 760, 300)
             won = session.status == "WON"
-            color = GOLD if won else RED
+            color = GOLD if won else RED if session.status == "LOST" else TEAL
             stone_frame(surface, panel, RECESS, color, cut=16)
             pygame.draw.line(surface, LINE, (310, 299), (970, 299))
             title = ("Run ended" if endless and endless.ended else "Floor cleared" if endless and won
                      else "VICTORY" if won else "DEFEAT")
             self.text(surface, title, (310, 252), color, self.title_font)
             seal = self.objects["core-unlocked" if won else "core-locked"]
-            surface.blit(seal, seal.get_rect(midright=(969, 270)))
+            self.end_animation.emblem(surface, session.status, end_elapsed_ms, (944, 265), seal)
             explanation = ("All altars are active. You reached the unlocked core."
                            if won else "Your HP reached zero. Try a different route or use your tools earlier.")
             if endless:

@@ -1,0 +1,26 @@
+Dungeon Architect - audio credits
+Retrieved: 2026-12-17
+
+All bundled audio is from freely available CC0 resources. Original OGG files
+are unchanged apart from filenames. Playback volume is adjusted in ui/audio.py.
+The game runs offline; downloading assets is not part of game startup.
+
+BACKGROUND MUSIC
+Sunset Walk - Kilua Boy (OpenGameArt author: KiluaBoy)
+https://opengameart.org/content/sunset-walk-ambient-quiet-sweet-loop
+Original file: SunsetWalk.ogg
+License: Creative Commons Zero 1.0 Universal (CC0-1.0)
+https://creativecommons.org/publicdomain/zero/1.0/
+The author describes this as a quiet ambient loop with a sweet melody.
+Bundled path: music/sunset_walk.ogg (76.8 seconds, loops continuously)
+
+SOUND EFFECTS
+Kenney Vleugels (Kenney.nl)
+Interface Sounds: https://kenney.nl/assets/interface-sounds
+RPG Audio: https://kenney.nl/assets/rpg-audio
+Music Jingles: https://kenney.nl/assets/music-jingles
+License: Creative Commons Zero 1.0 Universal (CC0-1.0)
+Original license notices are preserved in licenses/.
+
+sources.json records every source filename, author, page and SHA-256 checksum.
+No generated fallback was needed for this selection.

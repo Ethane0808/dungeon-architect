@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from engine.mvp import MvpSession
 from engine.tutorial import TutorialSession
-from tests.test_mvp_ui import screen, key, click
+from tests.test_mvp_ui import screen, key, click, reveal_end_panel
 from ui.app import GameApp
 from ui.locales import translate
 from ui.screens import TUTORIAL_RECT, TUTORIAL_SKIP_RECT, TUTORIAL_START_RECT, TUTORIAL_REPLAY_RECT, cell_rect
@@ -101,7 +101,7 @@ def test_cancelled_tutorial_plan_can_be_created_again(screen):
     assert app.session.lesson == 4
 
 
-def test_tutorial_event_odds_guard_hit_and_restart(screen):
+def test_tutorial_event_odds_guard_hit_and_restart(screen, monkeypatch):
     app = GameApp(TutorialSession())
     game = app.session
     assert game.config.room_types[0].event_weights == (("danger", 1),)
@@ -125,6 +125,7 @@ def test_tutorial_event_odds_guard_hit_and_restart(screen):
             break
         key(app, pygame.K_LEFT if game.player_pos == game.BUILD else pygame.K_RIGHT)
     assert game.status == "LOST"
+    reveal_end_panel(app, screen, monkeypatch)
     with patch.object(app.renderer, "text", wraps=app.renderer.text) as rendered:
         app.draw(screen)
     assert "DEFEAT" in [call.args[1] for call in rendered.call_args_list]

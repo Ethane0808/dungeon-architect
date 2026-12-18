@@ -14,13 +14,15 @@ from engine.tutorial import TutorialSession
 from engine.messages import Message
 from engine.tools import seal_card
 from engine.encounters import BLOCK_END_MS
+from ui.end_animation import end_panel_ready
+from ui.audio import AudioManager, event_cue
 from ui.screens import (
     RESTART_RECT, HELP_RECT, ROTATE_RECT, SEAL_RECT, CHISEL_RECT, MEDKIT_RECT, END_RESTART_RECT,
     EVENT_FEEDBACK_MS, GameRenderer, ROOM_NAMES, WINDOW_SIZE, card_at_pixel, cell_at_pixel,
     cell_label, movement_message, placement_message, tool_message, LOBBY_RECT, ENTER_RECT,
     GUIDE_RECT, EXIT_RECT, GUIDE_CLOSE_RECT, GUIDE_PREV_RECT, GUIDE_NEXT_RECT, GUIDE_PAGES,
     cache_button_rect, choice_rects, block_key_rect, event_close_rect, cell_rect, needs_event_panel,
-    LANGUAGE_RECT, TUTORIAL_RECT, ENDLESS_RECT, PLAN_GO_RECT, PLAN_CANCEL_RECT,
+    LANGUAGE_RECT, MUSIC_RECT, SFX_RECT, TUTORIAL_RECT, ENDLESS_RECT, PLAN_GO_RECT, PLAN_CANCEL_RECT,
     TUTORIAL_SKIP_RECT, TUTORIAL_START_RECT, TUTORIAL_REPLAY_RECT,
 )
 
@@ -62,6 +64,7 @@ class GameApp:
         self.endless_run: EndlessRun | None = None
         self.difficulty_error = False
         self.renderer = GameRenderer()
+        self.audio = AudioManager()
         self.running = True
         self.hovered_pos = None
         self.pointer_pos = None
@@ -73,6 +76,8 @@ class GameApp:
         self.in_lobby = False
         self.expedition_started = False
         self.entry_started_at: int | None = None
+        self.end_started_at: int | None = None
+        self._end_state = None
         self.fullscreen = fullscreen
         self.display_surface: pygame.Surface | None = None
         self.logical_surface = pygame.Surface(WINDOW_SIZE)
@@ -277,11 +282,15 @@ class GameApp:
         self.cancel_plan()
         self.clear_tools()
         self.capture_event_feedback(event_before)
+        self.audio.play("build")
         self.message = Message("Built {name} at {cell}. Choose your next card.", name=name, cell=cell_label(target))
         return True
 
     def open_lobby(self) -> None:
+        self.audio.stop_effects()
+        self.audio.play("click")
         self.entry_started_at = None
+        self.reset_end_animation()
         self.dodge_started = None
         self.cancel_plan()
         if isinstance(self.session, TutorialSession) or self.active_endless:
@@ -299,6 +308,7 @@ class GameApp:
             self.entry_started_at = pygame.time.get_ticks()
         self.in_lobby = False
         self.expedition_started = True
+        self.audio.play("portal")
 
     def start_tutorial(self):
         self.cancel_plan()
@@ -334,6 +344,9 @@ class GameApp:
         return True
 
     def _show_endless_floor(self):
+        self.audio.stop_effects()
+        self.audio.play("portal")
+        self.reset_end_animation()
         self.dodge_started = None
         self.interaction_hidden = False
         self.cancel_plan()
@@ -357,6 +370,7 @@ class GameApp:
 
     def select(self, index: int) -> None:
         if self.session.select_card(index):
+            self.audio.play("select")
             self.event_panel_notice = None
             self.interaction_hidden = True
             self.dodge_started = None
@@ -368,11 +382,15 @@ class GameApp:
 
     def rotate(self, times: int = 1) -> None:
         if self.session.rotate_selected(times):
+            self.audio.play("rotate")
             self.cancel_plan()
             self.seal_direction = None
             self.message = "Green cells show where this rotation fits."
 
     def restart(self) -> None:
+        self.audio.stop_effects()
+        self.audio.play("click")
+        self.reset_end_animation()
         self.dodge_started = None
         self.interaction_hidden = False
         if self.active_endless:
@@ -396,6 +414,8 @@ class GameApp:
             self.event_panel_notice = notification if needs_event_panel(notification) else None
             self.event_feedback = notification
             self.event_feedback_started_at = pygame.time.get_ticks()
+            if not self.terminal and (cue := event_cue(notification)) is not None:
+                self.audio.play(cue)
 
     def open_cache(self) -> None:
         self.auto_walking = False
@@ -424,6 +444,7 @@ class GameApp:
             self.capture_event_feedback(before)
 
     def toggle_help(self) -> None:
+        self.audio.play("click")
         self.dodge_started = None
         self.help_open = not self.help_open
         self.help_page = 0
@@ -439,6 +460,8 @@ class GameApp:
             self.message = "Health is already full." if reason == "full_health" else tool_message(reason)
 
     def turn_help_page(self, step: int) -> None:
+        if 0 <= self.help_page + step < len(GUIDE_PAGES):
+            self.audio.play("click")
         self.help_page = max(0, min(len(GUIDE_PAGES) - 1, self.help_page + step))
 
     def toggle_fullscreen(self) -> None:
@@ -489,6 +512,7 @@ class GameApp:
             self.message = self.session.objective_message
         if ok:
             self.capture_event_feedback(event_before)
+            self.audio.play("step")
             self._check_gameplay_tips(hp_before, guard_before, loops_before)
             if self.terminal:
                 self.cancel_plan()
@@ -526,6 +550,26 @@ class GameApp:
                         if self.chisel_mode else "Chisel cancelled. Walk or build normally.")
 
     def handle_event(self, event) -> None:
+        control = None
+        if event.type == pygame.KEYDOWN and event.key in (pygame.K_F3, pygame.K_F4):
+            if getattr(event, "repeat", False):
+                return
+            control = "music" if event.key == pygame.K_F3 else "effects"
+        elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            pos = self.logical_pos(event.pos)
+            if pos is not None:
+                control = "music" if MUSIC_RECT.collidepoint(pos) else "effects" if SFX_RECT.collidepoint(pos) else None
+        if control is not None:
+            if control == "music":
+                self.audio.toggle_music()
+            else:
+                self.audio.toggle_effects()
+            self.audio.play("click")
+            return
+        if event.type == pygame.WINDOWFOCUSLOST:
+            self.audio.set_focused(False)
+        elif event.type == pygame.WINDOWFOCUSGAINED:
+            self.audio.set_focused(True)
         if self.entry_started_at is not None and event.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN):
             playing = pygame.time.get_ticks() - self.entry_started_at < ENTRY_ANIMATION_MS
             self.entry_started_at = None
@@ -665,7 +709,8 @@ class GameApp:
             elif RESTART_RECT.collidepoint(pos):
                 self.restart()
             elif self.terminal:
-                if END_RESTART_RECT.collidepoint(pos):
+                if (END_RESTART_RECT.collidepoint(pos)
+                        and end_panel_ready(self.session.status, self.end_animation_elapsed(pygame.time.get_ticks()))):
                     if self.active_endless and self.active_endless.can_advance:
                         self.advance_endless()
                     else:
@@ -711,6 +756,7 @@ class GameApp:
                     if ok:
                         self.clear_tools()
                         self.capture_event_feedback(event_before)
+                        self.audio.play("tool")
                         self.message = Message("Opened an exit toward {cell}." if opening_exit else
                                                "Opened matching doors toward {cell}. You can walk through.", cell=cell_label(cell))
                         self._check_gameplay_tips(hp_before, guard_before, loops_before)
@@ -739,6 +785,7 @@ class GameApp:
                     self.cancel_plan()
                     self.clear_tools()
                     self.capture_event_feedback(event_before)
+                    self.audio.play("build")
                     self._check_gameplay_tips(hp_before, guard_before, loops_before)
                     assert card is not None
                     name = ROOM_NAMES.get(card.kind, card.kind)
@@ -770,7 +817,25 @@ class GameApp:
             if pygame.time.get_ticks() - self.dodge_started >= BLOCK_END_MS:
                 self.choose_encounter(1, timeout=True)
 
+    def reset_end_animation(self) -> None:
+        self.end_started_at = None
+        self._end_state = None
+
+    def end_animation_elapsed(self, now: int) -> int:
+        if self.in_lobby or not self.terminal:
+            self.reset_end_animation()
+            return 0
+        state = (self.session, self.session.status, bool(self.active_endless and self.active_endless.ended))
+        if state != self._end_state or self.end_started_at is None:
+            self._end_state = state
+            self.end_started_at = now
+            self.entry_started_at = None
+            if self.session.status in ("WON", "LOST"):
+                self.audio.play("victory" if self.session.status == "WON" else "defeat")
+        return max(0, now - self.end_started_at)
+
     def draw(self, surface) -> None:
+        end_elapsed_ms = self.end_animation_elapsed(pygame.time.get_ticks())
         feedback_age = 0
         if self.event_feedback is not None:
             feedback_age = pygame.time.get_ticks() - self.event_feedback_started_at
@@ -793,13 +858,14 @@ class GameApp:
                                help_open=self.help_open, help_page=self.help_page, event_feedback=self.event_feedback,
                                feedback_age=feedback_age, pending_plan=self.pending_plan,
                                auto_walking=self.auto_walking, nav_pause_reason=self.nav_pause_reason,
-                               endless=self.active_endless)
+                               endless=self.active_endless, end_elapsed_ms=end_elapsed_ms)
         self.renderer.language_button(target)
         if self.difficulty_error and (self.in_lobby or self.active_endless):
             self.renderer.context_tip(target, "Check endless_difficulty.json, then retry.")
         if isinstance(self.session, TutorialSession) and not self.in_lobby and not self.help_open:
             self.renderer.tutorial(target, self.session)
         elif (self.context_tip is not None and not self.in_lobby and not self.help_open
+              and not self.terminal
               and not (self.is_mvp and self.session.encounter)):
             self.renderer.context_tip(target, self.context_tip)
         if self.interaction_visible:
@@ -828,6 +894,7 @@ class GameApp:
                 self.renderer.entry_lantern(target, progress, self.session.player_pos)
             else:
                 self.entry_started_at = None
+        self.renderer.audio_controls(target, self.audio.music_enabled, self.audio.effects_enabled)
         if target is not surface:
             viewport = display_viewport(surface.get_size())
             surface.fill((4, 8, 14))
@@ -836,14 +903,18 @@ class GameApp:
     def run(self, screen) -> None:
         self.display_surface = screen
         clock = pygame.time.Clock()
-        while self.running:
-            for event in pygame.event.get():
-                self.handle_event(event)
-                if not self.running:
-                    break
-            if self.running:
-                self.update_dodge()
-                self.advance_auto_walk(pygame.time.get_ticks())
-                self.draw(self.display_surface)
-                pygame.display.flip()
-                clock.tick(60)
+        self.audio.start()
+        try:
+            while self.running:
+                for event in pygame.event.get():
+                    self.handle_event(event)
+                    if not self.running:
+                        break
+                if self.running:
+                    self.update_dodge()
+                    self.advance_auto_walk(pygame.time.get_ticks())
+                    self.draw(self.display_surface)
+                    pygame.display.flip()
+                    clock.tick(60)
+        finally:
+            self.audio.close()

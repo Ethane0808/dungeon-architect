@@ -17,7 +17,8 @@ from engine.models import Tile
 from engine.mvp import GameStatus, MvpSession
 from engine.resources import Resources
 from tests.test_mvp import cross_config
-from ui.app import GameApp, NAV_STEP_MS
+from ui.app import GameApp, NAV_STEP_MS, display_viewport
+from ui.end_animation import END_ANIMATION_MS, END_PANEL_DELAY_MS
 from ui.locales import ZH_TW, translate
 from ui.screens import (BOARD_RECT, cache_button_rect, cache_prompt_rect, CARD_RECTS, CHISEL_RECT, END_RESTART_RECT, SEAL_RECT,
                         GUIDE_NEXT_RECT, GUIDE_PREV_RECT, GUIDE_PAGES, LANGUAGE_RECT, MEDKIT_RECT,
@@ -349,6 +350,12 @@ def labels(app, screen):
     return [call.args[1] for call in texts.call_args_list]
 
 
+def reveal_end_panel(app, screen, monkeypatch):
+    app.draw(screen)
+    ready_at = app.end_started_at + END_PANEL_DELAY_MS
+    monkeypatch.setattr(pygame.time, "get_ticks", lambda: ready_at)
+
+
 def test_entry_lantern_timing_skip_and_resume(app, screen, monkeypatch):
     now = 500
     monkeypatch.setattr(pygame.time, "get_ticks", lambda: now)
@@ -453,7 +460,7 @@ def chain_level():
     )
 
 
-def test_endless_three_floors_preserve_resources_and_replay_seeds(screen):
+def test_endless_three_floors_preserve_resources_and_replay_seeds(screen, monkeypatch):
     expedition = MvpSession(seed=159, level=chain_level())
     app = GameApp(expedition)
     app.open_lobby()
@@ -473,6 +480,7 @@ def test_endless_three_floors_preserve_resources_and_replay_seeds(screen):
             other = replica.session
             assert other.move((3, other.player_pos[1] + 1))[0]
         assert session.status == GameStatus.WON and run.completed == floor
+        reveal_end_panel(app, screen, monkeypatch)
         assert "Floor cleared" in labels(app, screen)
         resources = session.resources
         key(app, pygame.K_RETURN)
@@ -659,7 +667,7 @@ def test_build_preview_warns_before_connecting_to_sealed_portal(screen):
     assert game.move(level.core.pos) == (False, "room_locked")
 
 
-def test_objective_checklist_updates_on_real_entry_and_shows_victory(screen):
+def test_objective_checklist_updates_on_real_entry_and_shows_victory(screen, monkeypatch):
     app = GameApp(MvpSession(seed=0, level=chain_level()))
     assert app.session.blocked  # No construction is needed; walking is still legal.
     key(app, pygame.K_RIGHT)
@@ -675,6 +683,7 @@ def test_objective_checklist_updates_on_real_entry_and_shows_victory(screen):
     assert all(abs(actual[index] - expected[index]) <= 6 for index in range(3))
     key(app, pygame.K_RIGHT)
     assert app.session.status == GameStatus.WON
+    reveal_end_panel(app, screen, monkeypatch)
     assert "VICTORY" in labels(app, screen)
 
 
@@ -809,7 +818,7 @@ def test_sealed_placement_through_click_charges_only_after_success(app, screen):
 
 
 @pytest.mark.parametrize("status", [GameStatus.WON, GameStatus.LOST])
-def test_terminal_screens_block_gameplay_and_allow_restart(app, screen, status):
+def test_terminal_screens_block_gameplay_and_allow_restart(app, screen, monkeypatch, status):
     app.session.status = status
     if status == GameStatus.LOST:
         app.session.resources = app.session.resources.apply(hp_delta=-100)
@@ -819,6 +828,7 @@ def test_terminal_screens_block_gameplay_and_allow_restart(app, screen, status):
     for point in (CARD_RECTS[0].center, SEAL_RECT.center, CHISEL_RECT.center, cell_rect((3, 1)).center):
         click(app, point)
     assert state(app.session) == before
+    reveal_end_panel(app, screen, monkeypatch)
     assert ("VICTORY" if status == GameStatus.WON else "DEFEAT") in labels(app, screen)
     click(app, END_RESTART_RECT.center)
     assert app.session.status == GameStatus.PLAYING
@@ -826,7 +836,7 @@ def test_terminal_screens_block_gameplay_and_allow_restart(app, screen, status):
     assert app.session.resources == app.session.initial_resources
 
 
-def test_real_zero_hp_entry_renders_defeat_then_keyboard_restart(screen):
+def test_real_zero_hp_entry_renders_defeat_then_keyboard_restart(screen, monkeypatch):
     config = load_card_config()
     config = replace(config, room_types=tuple(replace(room, event_weights=(("danger", 1),))
                                              for room in config.room_types))
@@ -840,9 +850,106 @@ def test_real_zero_hp_entry_renders_defeat_then_keyboard_restart(screen):
         key(app, pygame.K_r)
     click(app, cell_rect(option.pos).center)
     assert session.status == GameStatus.LOST
+    reveal_end_panel(app, screen, monkeypatch)
     assert "DEFEAT" in labels(app, screen)
     key(app, pygame.K_n)
     assert session.status == GameStatus.PLAYING and session.resources.hp == 1
+
+
+@pytest.mark.parametrize("won", [True, False])
+def test_end_panel_delay_blocks_hidden_button_but_keeps_animation_and_game_over(screen, monkeypatch, won):
+    now = 1_000
+    monkeypatch.setattr(pygame.time, "get_ticks", lambda: now)
+    app = GameApp(MvpSession(seed=0, level=chain_level(),
+                             resources=Resources(5 if won else 1, 5, 2, 5)))
+    for _ in range(3 if won else 1):
+        key(app, pygame.K_RIGHT)
+    before = state(app.session)
+    title = "VICTORY" if won else "DEFEAT"
+    for elapsed in (0, END_PANEL_DELAY_MS - 1):
+        now = 1_000 + elapsed
+        assert title not in labels(app, screen)
+        click(app, END_RESTART_RECT.center)
+        key(app, pygame.K_RIGHT)
+        key(app, pygame.K_1)
+        assert state(app.session) == before
+    now = 1_000 + END_PANEL_DELAY_MS
+    assert title in labels(app, screen)
+    assert state(app.session) == before
+    click(app, END_RESTART_RECT.center)
+    assert not app.terminal and app.end_started_at is None
+
+
+@pytest.mark.parametrize("won", [True, False])
+def test_real_results_animate_once_without_changing_game_state(screen, monkeypatch, won):
+    now = 1_000
+    monkeypatch.setattr(pygame.time, "get_ticks", lambda: now)
+    app = GameApp(MvpSession(seed=0, level=chain_level(),
+                             resources=Resources(5 if won else 1, 5, 2, 5)))
+    app.draw(screen)
+    assert app.end_started_at is None
+    for _ in range(3 if won else 1):
+        key(app, pygame.K_RIGHT)
+    assert app.session.status == (GameStatus.WON if won else GameStatus.LOST)
+    before = state(app.session)
+    app.draw(screen)
+    assert app.end_started_at == now
+    emblem = pygame.Rect(894, 215, 100, 100)
+    first = pygame.image.tobytes(screen.subsurface(emblem), "RGB")
+    app.draw(screen)
+    assert pygame.image.tobytes(screen.subsurface(emblem), "RGB") == first
+    now += END_ANIMATION_MS // 2
+    app.draw(screen)
+    assert pygame.image.tobytes(screen.subsurface(emblem), "RGB") != first
+    now += END_ANIMATION_MS * 2
+    app.draw(screen)
+    assert app.end_started_at == 1_000 and state(app.session) == before
+    key(app, pygame.K_n)
+    assert app.end_started_at is None and not app.terminal
+    # A second result before another playing frame must start a new animation.
+    for _ in range(3 if won else 1):
+        key(app, pygame.K_RIGHT)
+    app.draw(screen)
+    assert app.end_started_at == now and app.entry_started_at is None
+
+
+def test_endless_result_animation_resets_on_next_floor_and_hall(screen, monkeypatch):
+    now = 1_000
+    monkeypatch.setattr(pygame.time, "get_ticks", lambda: now)
+    app = GameApp(MvpSession(seed=159, level=chain_level()))
+    app.enter_endless()
+    for _ in range(3):
+        key(app, pygame.K_RIGHT)
+    app.draw(screen)
+    assert app.end_started_at == now
+    key(app, pygame.K_RETURN)  # No wait for the victory animation.
+    assert app.end_started_at is None and not app.terminal
+    now += 500
+    for _ in range(3):
+        key(app, pygame.K_RIGHT)
+    app.draw(screen)
+    assert app.end_started_at == now
+    key(app, pygame.K_l)
+    assert app.end_started_at is None and app.in_lobby
+
+
+@pytest.mark.parametrize("won", [True, False])
+def test_animated_results_keep_scaled_restart_clicks_and_chinese_text(screen, monkeypatch, won):
+    monkeypatch.setattr(pygame.time, "get_ticks", lambda: 1_000)
+    app = GameApp(MvpSession(seed=0, level=chain_level(),
+                             resources=Resources(5 if won else 1, 5, 2, 5)))
+    app.renderer.toggle_language()
+    for _ in range(3 if won else 1):
+        key(app, pygame.K_RIGHT)
+    app.display_surface = pygame.Surface((1920, 1080))
+    app.draw(app.display_surface)
+    reveal_end_panel(app, app.display_surface, monkeypatch)
+    app.draw(app.display_surface)
+    assert app.renderer.t("VICTORY" if won else "DEFEAT") == ("探險成功" if won else "探險失敗")
+    viewport = display_viewport(app.display_surface.get_size())
+    click(app, (viewport.x + END_RESTART_RECT.centerx * viewport.w // WINDOW_SIZE[0],
+                viewport.y + END_RESTART_RECT.centery * viewport.h // WINDOW_SIZE[1]))
+    assert not app.terminal and app.end_started_at is None
 
 
 def test_mvp_text_fits_existing_window_and_rendering_does_not_change_state(app, screen):

@@ -18,6 +18,7 @@ def main(argv=None) -> None:
     parser.add_argument("--fullscreen", action="store_true", help="start in fullscreen mode (F11 toggles it)")
     args = parser.parse_args(argv)
     session = MvpSession(seed=randrange(1_000_000) if args.seed is None else args.seed)
+    pygame.mixer.pre_init(44100, -16, 2, 1024)
     pygame.init()
     try:
         flags = pygame.FULLSCREEN if args.fullscreen else 0
@@ -31,9 +32,12 @@ def main(argv=None) -> None:
                 app.renderer.toggle_language()
         except (OSError, UnicodeError, pygame.error):
             pass  # The game also runs without a writable preferences directory.
+        if preference is not None:
+            app.audio.load_preferences(preference.with_name("audio.json"))
         initial_language = app.renderer.language
         app.open_lobby()
         app.run(screen)
+        app.audio.save_preferences()
         if preference and app.renderer.language != initial_language:
             try:
                 preference.write_text(app.renderer.language, encoding="utf-8")

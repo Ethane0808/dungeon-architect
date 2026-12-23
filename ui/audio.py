@@ -190,7 +190,7 @@ class AudioManager:
 
 def event_cue(notice):
     """Give one restrained cue to a committed event, including capped rewards."""
-    if notice.category == "altar":
+    if notice.category in ("altar", "treasure"):
         return "altar"
     if notice.icon == "barbed-cache" and notice.supplies_delta > 0:
         return "supply"

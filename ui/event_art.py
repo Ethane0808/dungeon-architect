@@ -170,7 +170,7 @@ def event_effect(surface, rect, notice, age_ms, sprites):
     damage = notice.hp_delta < 0 or notice.supplies_delta < 0
     color = ((255, 114, 93) if damage else (108, 239, 211) if healing
              else (193, 155, 255) if notice.category in ("relic", "altar")
-             else (255, 218, 123) if notice.category in ("supply", "construction") or icon == "barbed-cache"
+             else (255, 218, 123) if notice.category in ("supply", "construction", "treasure") or icon == "barbed-cache"
              else (145, 190, 220))
     alpha = round(250 * (1 - progress))
     radius = round(42 + 48 * progress)
@@ -266,26 +266,35 @@ def event_effect(surface, rect, notice, age_ms, sprites):
     surface.blit(effect, effect.get_rect(center=rect.center))
 
 
+@lru_cache(maxsize=1)
 def chest_frames():
-    """Opening lid frames followed by a dim, visibly empty chest."""
+    """A brass-bound coffer. The lid pivots back over its fixed rear hinge."""
     frames = []
-    for lift in (0, 3, 6, 9, 9):
-        sprite = pygame.Surface((24, 24), pygame.SRCALPHA)
-        pygame.draw.rect(sprite, "#382a30", (2, 12, 20, 10))
-        pygame.draw.rect(sprite, "#a57940", (3, 13, 18, 8))
-        pygame.draw.rect(sprite, "#e5bc68", (3, 13, 18, 8), 1)
-        pygame.draw.line(sprite, "#795337", (4, 18), (19, 18))
-        pygame.draw.rect(sprite, "#211d29", (4, 12, 16, 4))
-        lid = pygame.Rect(3, 11 - lift, 18, 6)
-        pygame.draw.rect(sprite, "#a57940", lid)
-        pygame.draw.rect(sprite, "#f5cf7a", lid, 1)
-        pygame.draw.line(sprite, "#bc9255", (4, lid.top + 2), (19, lid.top + 2))
-        for x in (6, 16):
-            pygame.draw.line(sprite, "#e5bc68", (x, lid.top), (x, lid.bottom - 1))
-            pygame.draw.line(sprite, "#e5bc68", (x, 17), (x, 20))
-            sprite.set_at((x, 20), "#ffe0a2")
-        pygame.draw.rect(sprite, "#f5cf7a", (10, lid.bottom - 2, 4, 3))
-        sprite.set_at((12, lid.bottom - 1), "#694534")
+    for frame, lip in enumerate((15, 12, 9, 7, 7)):
+        sprite = pygame.Surface((32, 28), pygame.SRCALPHA)
+        pygame.draw.ellipse(sprite, (17, 14, 22, 108), (1, 21, 30, 6))
+        pygame.draw.polygon(sprite, "#312331", [(3,12),(27,12),(30,9),(30,20),(26,24),(4,24)])
+        pygame.draw.rect(sprite, "#794c38", (4,15,22,8))
+        pygame.draw.line(sprite, "#523443", (5,19), (25,19))
+        pygame.draw.polygon(sprite, "#d3a66a", [(3,13),(7,9),(30,9),(26,15),(3,15)])
+        pygame.draw.polygon(sprite, "#28212e", [(6,13),(8,10),(27,10),(25,13)])
+        if frame in (1, 2, 3):
+            pygame.draw.line(sprite, "#ffd98a", (9,13), (22,13))
+        for x in (6, 22):
+            pygame.draw.rect(sprite, "#b08a58", (x,15,3,8))
+            sprite.set_at((x,16), "#ffdea2")
+            sprite.set_at((x+1,21), "#52404a")
+        top = max(1, lip-8)
+        lid = [(3,lip),(3,top+4),(7,top),(27,top),(30,top+3),(30,9),(26,lip)]
+        pygame.draw.polygon(sprite, "#543643", lid)
+        pygame.draw.polygon(sprite, "#956245", [(4,top+4),(8,top+1),(26,top+1),(25,top+4)])
+        pygame.draw.lines(sprite, "#302632", True, lid)
+        for x in (6,22):
+            pygame.draw.lines(sprite, "#dcaf71", False, [(x,lip-1),(x,top+4),(x+3,top+1)], 2)
+        pygame.draw.line(sprite, "#edc084", (4,lip), (26,lip))
+        pygame.draw.polygon(sprite, "#c19b63", [(12,lip),(15,lip-3),(18,lip),(15,lip+4)])
+        pygame.draw.polygon(sprite, "#b086d2", [(13,lip),(15,lip-2),(17,lip),(15,lip+2)])
+        sprite.set_at((15,lip-1), "#f3daff")
         frames.append(sprite)
     frames[-1].fill((160, 160, 175, 255), special_flags=pygame.BLEND_RGBA_MULT)
     return tuple(frames)
@@ -297,8 +306,7 @@ def event_sprites(objects):
     shade = "#302c40"
     silver = "#d8e1ee"
     sprites = {}
-    for name in ("supply", "danger"):
-        sprite = objects[name]
+    for name, sprite in (("supply", chest_frames()[0]), ("danger", objects["danger"])):
         sprites[name] = sprite.subsurface(sprite.get_bounding_rect())
 
     def canvas(name):
@@ -332,10 +340,12 @@ def event_sprites(objects):
 
     cache = canvas("barbed-cache")
     cache.blit(pygame.transform.scale(sprites["supply"], (21, 17)), (1, 4))
-    for a, b in [((2, 4), (21, 20)), ((2, 20), (21, 4))]:
-        pygame.draw.line(cache, shade, a, b, 3)
-        pygame.draw.line(cache, silver, a, b)
-    pygame.draw.line(cache, silver, (15, 12), (19, 14), 2)
+    for x in (4, 14):
+        wire = [(x+4,5), (x,10), (x+2,16), (x+5,19)]
+        pygame.draw.lines(cache, shade, False, wire, 3)
+        pygame.draw.lines(cache, silver, False, wire)
+        pygame.draw.polygon(cache, "#d79b95", [(x,10),(x-3,6),(x+2,9)])
+        pygame.draw.polygon(cache, silver, [(x+2,16),(x+7,14),(x+4,18)])
 
     herb = canvas("herb")
     pygame.draw.polygon(herb, "#73b98b", [(3, 6), (11, 9), (13, 16), (6, 14)])

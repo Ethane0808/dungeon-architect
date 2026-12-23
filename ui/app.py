@@ -1,6 +1,7 @@
 """Pygame input and application loop, separated from rules and drawing."""
 
 from dataclasses import dataclass, replace
+from math import cos, sin
 
 import pygame
 
@@ -17,7 +18,7 @@ from engine.encounters import BLOCK_END_MS
 from ui.end_animation import end_panel_ready
 from ui.audio import AudioManager, event_cue
 from ui.screens import (
-    RESTART_RECT, HELP_RECT, ROTATE_RECT, SEAL_RECT, CHISEL_RECT, MEDKIT_RECT, END_RESTART_RECT,
+    BOARD_RECT, RESTART_RECT, HELP_RECT, ROTATE_RECT, SEAL_RECT, CHISEL_RECT, MEDKIT_RECT, END_RESTART_RECT,
     EVENT_FEEDBACK_MS, GameRenderer, ROOM_NAMES, WINDOW_SIZE, card_at_pixel, cell_at_pixel,
     cell_label, movement_message, placement_message, tool_message, LOBBY_RECT, ENTER_RECT,
     GUIDE_RECT, EXIT_RECT, GUIDE_CLOSE_RECT, GUIDE_PREV_RECT, GUIDE_NEXT_RECT, GUIDE_PAGES,
@@ -31,6 +32,7 @@ MOVEMENT_KEYS = {pygame.K_UP: N, pygame.K_w: N, pygame.K_RIGHT: E, pygame.K_d: E
                  pygame.K_DOWN: S, pygame.K_s: S, pygame.K_LEFT: W, pygame.K_a: W}
 NAV_STEP_MS = 250
 ENTRY_ANIMATION_MS = 1200
+QUAKE_MS = 220
 
 
 @dataclass(frozen=True)
@@ -60,6 +62,8 @@ def display_viewport(size: tuple[int, int]) -> pygame.Rect:
 class GameApp:
     def __init__(self, session: BuildSession, *, fullscreen: bool = False):
         self.session = session
+        self.seen_collapse = getattr(session, "collapse_number", 0)
+        self.quake_until = 0
         self.expedition_session = session
         self.endless_run: EndlessRun | None = None
         self.difficulty_error = False
@@ -219,7 +223,7 @@ class GameApp:
 
     def advance_auto_walk(self, now_ms: int) -> None:
         """Advance at most one normal MVP move when the navigation timer expires."""
-        if not self.auto_walking or now_ms < self.next_nav_step_ms:
+        if not self.auto_walking or now_ms < self.next_nav_step_ms or self.quaking:
             return
         if not self.refresh_plan() or self.pending_plan is None:
             return
@@ -262,6 +266,8 @@ class GameApp:
             self.message = "Ready — press Enter to build."
 
     def confirm_plan(self) -> bool:
+        if self.quaking:
+            return False
         if self.pending_plan is None or not self.refresh_plan() or self.pending_plan is None:
             return False
         plan = self.pending_plan
@@ -398,6 +404,9 @@ class GameApp:
             return
         self.cancel_plan()
         self.session.restart()
+        if self.session is self.expedition_session:
+            self.seen_collapse = 0
+        self.quake_until = 0
         if not isinstance(self.session, TutorialSession):
             self.entry_started_at = pygame.time.get_ticks()
             self.seen_tips.clear()
@@ -407,7 +416,16 @@ class GameApp:
         self.event_feedback = None
         self.message = "Layout restarted with the same seed. Choose a card."
 
+    @property
+    def quaking(self):
+        return self.session is self.expedition_session and pygame.time.get_ticks() < self.quake_until
+
     def capture_event_feedback(self, previous) -> None:
+        if self.session is self.expedition_session:
+            number = getattr(self.session, "collapse_number", 0)
+            if number > self.seen_collapse:
+                self.quake_until = pygame.time.get_ticks() + QUAKE_MS
+            self.seen_collapse = number
         notification = self.session.current_event
         if notification is not None and notification is not previous:
             self.interaction_hidden = False
@@ -483,11 +501,14 @@ class GameApp:
                 min(WINDOW_SIZE[1] - 1, (pos[1] - viewport.top) * WINDOW_SIZE[1] // viewport.height))
 
     def move(self, pos, *, automated: bool = False) -> bool:
+        if self.quaking:
+            return False
         if not automated:
             self.auto_walking = False
             if self.pending_plan is not None:
                 self.nav_pause_reason = "manual"
         activated_before = self.session.activated_altars if self.is_mvp else None
+        treasure_before = getattr(self.session, "treasure_taken", False)
         hp_before = self.session.resources.hp
         guard_before = self.session.guard_pos if self.is_mvp else None
         loops_before = self.session.loops_closed if self.is_mvp else 0
@@ -508,6 +529,8 @@ class GameApp:
         if ok and self.is_mvp and (
             self.session.activated_altars != activated_before
             or (pos == self.session.level.core.pos and self.session.status == "WON")
+            or (getattr(self.session, "treasure_mode", False) and self.session.status == "WON")
+            or getattr(self.session, "treasure_taken", False) != treasure_before
         ):
             self.message = self.session.objective_message
         if ok:
@@ -745,7 +768,7 @@ class GameApp:
                     self.select(index)
                     return
                 cell = cell_at_pixel(pos)
-                if cell is None or (self.is_mvp and not self.session.visible(cell)):
+                if cell is None or self.quaking or (self.is_mvp and not self.session.visible(cell)):
                     return
                 self.hovered_pos = cell
                 if self.chisel_mode:
@@ -849,7 +872,8 @@ class GameApp:
                               and self.endless_run.session.status != "LOST")
             self.renderer.lobby(target, self.session.seed, self.expedition_started, self.terminal,
                                 show_endless=isinstance(self.expedition_session, MvpSession),
-                                resume_endless=resume_endless)
+                                resume_endless=resume_endless,
+                                treasure_mode=getattr(self.expedition_session, "treasure_mode", False))
             if self.help_open:
                 self.renderer.help_overlay(target, self.help_page)
         else:
@@ -858,7 +882,13 @@ class GameApp:
                                help_open=self.help_open, help_page=self.help_page, event_feedback=self.event_feedback,
                                feedback_age=feedback_age, pending_plan=self.pending_plan,
                                auto_walking=self.auto_walking, nav_pause_reason=self.nav_pause_reason,
-                               endless=self.active_endless, end_elapsed_ms=end_elapsed_ms)
+                               endless=self.active_endless, end_elapsed_ms=end_elapsed_ms,
+                               interaction_open=self.show_event_panel or self.interaction_visible)
+        if self.quaking and not self.in_lobby and not self.help_open:
+            left = self.quake_until - pygame.time.get_ticks()
+            strength = 4 * left / QUAKE_MS
+            board = target.subsurface(BOARD_RECT)
+            board.scroll(round(strength * cos(left * .085)), round(strength * sin(left * .065)))
         self.renderer.language_button(target)
         if self.difficulty_error and (self.in_lobby or self.active_endless):
             self.renderer.context_tip(target, "Check endless_difficulty.json, then retry.")

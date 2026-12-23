@@ -6,18 +6,18 @@ from random import randrange
 
 import pygame
 
-from engine.mvp import MvpSession
+from engine.expedition import ExpeditionSession
 from ui.app import GameApp
 from ui.screens import WINDOW_SIZE
 
 
 def main(argv=None) -> None:
     """Importing this module never initializes pygame or opens a window."""
-    parser = argparse.ArgumentParser(description="Dungeon Architect: activate the altars and reach the core")
+    parser = argparse.ArgumentParser(description="Dungeon Architect: unseal the vault, recover treasure and escape")
     parser.add_argument("--seed", type=int, help="replay a map and card sequence (default: random)")
     parser.add_argument("--fullscreen", action="store_true", help="start in fullscreen mode (F11 toggles it)")
     args = parser.parse_args(argv)
-    session = MvpSession(seed=randrange(1_000_000) if args.seed is None else args.seed)
+    session = ExpeditionSession(seed=randrange(1_000_000) if args.seed is None else args.seed)
     pygame.mixer.pre_init(44100, -16, 2, 1024)
     pygame.init()
     try:

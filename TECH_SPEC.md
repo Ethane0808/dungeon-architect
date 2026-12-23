@@ -22,6 +22,9 @@ Python 須占全部自行編寫原始碼 **嚴格大於 50%**。若教師未指�
 | `engine/level.py` | 不可變關卡設定、固定房門向與潛在連通驗證。 |
 | `engine/tools.py` | 工具設定與純幾何變更，費用及提交由 session 處理。 |
 | `engine/demo.py`、`data/mvp_demo.json` | 透過公開動作重播 seed 159 通關，不覆寫棋盤、卡片或平衡值。 |
+| `engine/expedition.py` | 主程式的一般探險：取寶、行動倒數、返回起點撤離。繼承 `MvpSession`，教學與無盡模式保留核心勝利。 |
+| `engine/expedition_demo.py`、`data/expedition_demo.json` | 公開動作重播 seed 159 的完整取寶撤離，含六步回程。 |
+| `ui/collapse_art.py` | 撤離路線光點、裂紋、落塵及攜帶寶藏；獨立美術亂數，不改遊戲 RNG 或棋盤。 |
 | `engine/events.py` | 讀取類別效果、純函式結算，以及帶實際資源變化的事件通知。 |
 | `engine/resources.py` | 不可變的 HP／Supplies 快照、範圍驗證與整數增減。 |
 | `ui/app.py`、`ui/screens.py` | 輸入轉交 session，繪製地圖、牌面和操作回饋。 |
@@ -114,3 +117,7 @@ pygame 自動導航每 250ms 最多取 `BuildPlan.path` 的下一格，並呼叫
 每個 MVP 建造、移動與工具動作先準備私有候選狀態：複製棋盤列、旋轉、使用次數與 RNG；Tile 變更使用 `dataclasses.replace`。沿用 Phase 4 放置／進房驗證，所有事件、目標與抽卡準備完成後才提交。抽牌或目標更新途中例外不會改動原棋盤、HP、Supplies、目標、使用次數、手牌或 RNG。
 
 狀態為 `PLAYING`、`WON` 或 `LOST`。HP 歸零為 LOST；全部祭壇啟動並進入核心為 WON。終局拒絕選卡、旋轉、放置、移動與工具，僅保留重開及離開。blocked 只代表沒有普通合法放置，不代表敗北；不做全局可解性偵測。`restart()` 以原始設定及 seed 還原整局。
+
+主程式改用 `ExpeditionSession`，覆寫 `_check_objective()`：進入解鎖核心時設 `treasure_taken`，以 `shortest_path()` 取得回程長度，初始化 `escape_actions_total = max(minimum_escape_actions, 距離 + escape_margin)`（預設 10、4）。取寶保持 PLAYING；攜寶返回 `level.start.pos` 才 WON。成功入房、鑿壁、醫療包、開寶箱及事件選擇各計一次撤離行動；封門建造沿用入房流程，避免重複扣除。到零且仍 PLAYING 時 LOST，`loss_reason` 記錄崩塌；最後一步抵達出口 WON，HP 耗盡優先 LOST。`restart()` 清除寶藏、額度與撤離守衛停頓。
+
+解封前沿用基底流程。撤離時守衛命中後，改沿玩家往寶庫的路線退開最多兩格，下一次移動／建造停頓並重新預告。`escape_route` 是既有可通行房間的幾何最短路線，不包含守衛預測。陷落時清空棋盤格，另以 fallen 記錄深坑位置以供原有建造規則使用。旅人離開建在深坑上的房間時，該格再次清空；每兩次成功行動重新檢查預告格。`CollapseEffects` 顯示裂紋與碎石動畫。無盡樓層仍建立 `MvpSession`，教學仍繼承基底核心目標。

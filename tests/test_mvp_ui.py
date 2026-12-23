@@ -568,7 +568,8 @@ def test_bundled_font_and_catalogue_cover_the_guide_and_events(app):
 
 def test_connecting_and_visiting_a_well_through_game_controls(screen):
     app = GameApp(MvpSession(seed=104, resources=Resources(4, 5, 2, 5)))
-    assert {"Vine spires", "Healing well"} <= set(labels(app, screen))
+    app.hovered_pos = (3, 2)
+    assert any("Healing well" in line for line in labels(app, screen))
     key(app, pygame.K_1)
     key(app, pygame.K_r)
     click(app, cell_rect((3, 1)).center)
@@ -679,7 +680,7 @@ def test_objective_checklist_updates_on_real_entry_and_shows_victory(screen, mon
     # Custom doorway layouts retain the same unlocked core artwork.
     core_art = app.renderer.room_tiles["core-unlocked", app.session.level.core.doors]
     actual = screen.get_at(cell_rect(app.session.level.core.pos).center)
-    expected = core_art.get_at((38, 38))
+    expected = core_art.get_at(core_art.get_rect().center)
     assert all(abs(actual[index] - expected[index]) <= 6 for index in range(3))
     key(app, pygame.K_RIGHT)
     assert app.session.status == GameStatus.WON

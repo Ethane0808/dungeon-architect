@@ -398,11 +398,15 @@ class MvpSession(BuildSession):
         if self.resources.hp_depleted:
             self.status = GameStatus.LOST
             self.loss_reason = "HP reached zero."
-        elif pos == self.level.core.pos and self.core_unlocked:
-            self.status = GameStatus.WON
-            self.objective_message = "All altars activated. You reached the core!"
+        else:
+            self._check_objective(pos)
         if self.status == GameStatus.PLAYING:
             self._refresh_draw()
+
+    def _check_objective(self, pos: Position) -> None:
+        if pos == self.level.core.pos and self.core_unlocked:
+            self.status = GameStatus.WON
+            self.objective_message = "All altars activated. You reached the core!"
 
     def move(self, pos: Position) -> tuple[bool, str]:
         ok, reason = self.movement_preview(pos)

@@ -250,7 +250,7 @@ def test_basic_events_only_open_a_dismissible_panel_for_an_interaction(app, scre
     with patch.object(app.renderer, "event_panel", wraps=app.renderer.event_panel) as panel:
         app.draw(screen)
     assert panel.call_count == 1
-    assert ("age_ms" in panel.call_args.kwargs) != persistent
+    assert bool(panel.call_args.kwargs.get("compact")) != persistent
 
 
 def test_selection_rotation_and_rendering_preserve_hand_and_board(app, screen):
@@ -639,14 +639,14 @@ def test_hud_shows_resources_event_message_and_actual_deltas(app, screen):
         app.draw(screen)
     labels = [call.args[1] for call in texts.call_args_list]
     assert "HP" in labels and "4/5" in labels and "SUPPLIES" in labels and "2/5" in labels
-    assert "A dart slips through a cracked mural." in labels and "-1 HP" in labels
-    assert not any(label.startswith("LAST EVENT:") for label in labels)
+    assert "A dart slips through a cracked mural." in " ".join(labels) and "-1 HP" in labels
+    assert "Last event" in labels
     key(app, pygame.K_n)
     with patch.object(app.renderer, "text", wraps=app.renderer.text) as texts:
         app.draw(screen)
     labels = [call.args[1] for call in texts.call_args_list]
     assert "HP" in labels and "5/5" in labels and "SUPPLIES" in labels and "2/5" in labels
-    assert not any(label.startswith("LAST EVENT:") for label in labels)
+    assert "Last event" not in labels
 
 
 def test_zero_hp_hud_and_capped_rewards_render_safely(app, screen):

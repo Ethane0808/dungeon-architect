@@ -158,9 +158,67 @@ def portal_effect(surface, rect, now_ms, unlock_age_ms=None):
     surface.blit(effect, effect.get_rect(center=rect.center))
 
 
+@lru_cache(maxsize=6)
+def mimic_frame(gape):
+    """An ironwood coffer with a blinking clasp, ivory teeth and four clawed feet."""
+    art = pygame.Surface((38, 36), pygame.SRCALPHA)
+    ink, wood, brass = "#241e31", "#79504b", "#bd9062"
+    jaw = 20 - gape * 2
+    pygame.draw.ellipse(art, (16, 13, 28, 145), (2, 28, 34, 6))
+    for x in (5, 11, 23, 29):
+        pygame.draw.polygon(art, ink, [(x,26),(x+3,26),(x+4,31),(x-2,32)])
+        pygame.draw.line(art, brass, (x,29), (x-1,30))
+    pygame.draw.rect(art, ink, (3, jaw-1, 32, 29-jaw), border_radius=3)
+    if gape:
+        pygame.draw.ellipse(art, "#501e3d", (5,jaw,28,24-jaw))
+        pygame.draw.ellipse(art, "#be5678", (12,19,14,5))
+        for x in (6,11,17,23,29):
+            pygame.draw.polygon(art, "#f8dfb8", [(x,jaw),(x+3,jaw),(x+1,jaw+min(gape+1,5))])
+            pygame.draw.polygon(art, "#d8bbab", [(x+1,24),(x+4,24),(x+3,24-min(gape,3))])
+    pygame.draw.rect(art, wood, (4,24,30,5))
+    pygame.draw.line(art, "#b17359", (5,25), (32,25))
+    lid = [(2,jaw),(3,jaw-6),(8,jaw-10),(29,jaw-10),(35,jaw-6),(36,jaw)]
+    pygame.draw.polygon(art, wood, lid)
+    pygame.draw.lines(art, ink, True, lid, 2)
+    pygame.draw.line(art, "#d08c6a", (8,jaw-8), (28,jaw-8))
+    for x in (8,26):
+        pygame.draw.rect(art, brass, (x,jaw-8,3,7))
+        pygame.draw.rect(art, brass, (x,25,3,4))
+    pygame.draw.line(art, "#e0b780", (4,jaw-1), (33,jaw-1))
+    pygame.draw.polygon(art, "#42354d", [(15,jaw-3),(19,jaw-6),(23,jaw-3),(19,jaw+1)])
+    pygame.draw.line(art, "#68e3d3", (17,jaw-3), (21,jaw-3))
+    art.set_at((19,jaw-3), ink)
+    return art
+
+
+def mimic_reveal(surface, rect, icon, age_ms):
+    if not 0 <= age_ms < 1000:
+        return
+    bite = icon == "mimic-bite"
+    # Rattle, open and snap; the loot pose holds its mouth open to spit.
+    poses = (0,0,1,3,5,1,0,1,0,0) if bite else (0,0,1,2,4,5,4,2,1,0)
+    phase = age_ms // 100
+    frame = pygame.transform.scale2x(mimic_frame(poses[phase]))
+    shake = (2 if (age_ms // 50) % 2 else -2) if phase < 2 else 0
+    hop = (0,0,1,6,11,3,0,0,0,0)[phase] if bite else 0
+    pos = frame.get_rect(center=(rect.centerx + shake, rect.centery - 13 - hop))
+    frame.set_alpha(min(255, (1000-age_ms)*2))
+    surface.blit(frame, pos)
+    if not bite and 410 <= age_ms < 880:
+        t = (age_ms-410)/470
+        x = round(rect.centerx + t*25)
+        y = round(rect.centery - 10 - 24*sin(t*3.14))
+        pygame.draw.ellipse(surface, "#322538", (x-7,y-6,15,13))
+        pygame.draw.ellipse(surface, "#c99454", (x-5,y-4,11,9))
+        pygame.draw.line(surface, "#ffe3a2", (x-3,y-4), (x+3,y-4), 2)
+
+
 def event_effect(surface, rect, notice, age_ms, sprites):
     """Draw a bounded, deterministic burst without consuming gameplay randomness."""
-    if notice.category == "neutral" or not 0 <= age_ms < 1100:
+    if notice.icon in ("mimic-loot", "mimic-bite"):
+        mimic_reveal(surface, rect, notice.icon, age_ms)
+        return
+    if notice.icon == "mimic" or notice.category == "neutral" or not 0 <= age_ms < 1100:
         return
     progress = age_ms / 1100
     effect = pygame.Surface((180, 180), pygame.SRCALPHA)
@@ -338,6 +396,7 @@ def event_sprites(objects):
         pygame.draw.polygon(thorn, "#de8078", [base, tip, end])
         pygame.draw.line(thorn, "#ffe0ad", base, tip, 2)
 
+    sprites["mimic"] = mimic_frame(0).subsurface(mimic_frame(0).get_bounding_rect())
     cache = canvas("barbed-cache")
     cache.blit(pygame.transform.scale(sprites["supply"], (21, 17)), (1, 4))
     for x in (4, 14):

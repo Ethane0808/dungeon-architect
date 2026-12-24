@@ -147,14 +147,25 @@ def test_trapped_cache_can_be_left_and_opened_once_if_affordable(hp, supplies, g
     notice = game.current_event
     assert game.open_trapped_cache() == bool(gain)
     if gain:
-        assert game.current_event.hp_delta == -1 and game.current_event.supplies_delta == gain
-        assert game.resources == Resources(hp - 1, 6, supplies + gain, 5)
+        assert game.current_event.hp_delta == 0 and game.current_event.supplies_delta == gain
+        assert game.resources == Resources(hp, 6, supplies + gain, 5)
         assert game.move(game.level.start.pos)[0] and game.move((2, 0))[0]
         assert game.trapped_cache == 0 and not game.open_trapped_cache()
     else:
         assert game.resources == game.initial_resources and game.trapped_cache == 2
         assert game.current_event == notice
     assert (game.draw_result.cards, game.rng.getstate(), game.build_turn) == (hand, rng, turn)
+
+
+def test_mimic_bite_costs_only_health_and_cannot_repeat():
+    game = MvpSession(seed=2)
+    game.player_pos = (2, 0)
+    game.board[2][0] = Tile("corner", (True, True, False, False), event_category="danger", trapped_cache=2)
+    before = game.resources
+    assert game.open_trapped_cache()
+    assert game.current_event.icon == "mimic-bite"
+    assert game.resources == before.apply(hp_delta=-1)
+    assert not game.open_trapped_cache()
 
 
 @pytest.fixture

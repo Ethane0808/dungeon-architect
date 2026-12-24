@@ -75,8 +75,47 @@ def test_exploration_matches_classic_until_treasure_pickup():
             assert not expedition.treasure_taken and expedition.escape_actions_left is None
     assert classic.status == GameStatus.WON
     assert expedition.status == GameStatus.PLAYING and expedition.treasure_taken
-    assert expedition.escape_actions_left == 10 and expedition.escape_actions_used == 0
+    assert expedition.escape_actions_left == 9 and expedition.escape_actions_used == 0
     assert expedition.current_event.category == "treasure"
+    assert expedition.escape_route is None
+    assert expedition.rebuild_site in expedition.fallen
+    assert set(expedition.escape_trail) & expedition.fallen == {expedition.rebuild_site}
+    assert set(expedition.escape_trail).isdisjoint(expedition.unstable)
+
+
+@pytest.mark.parametrize("lanes", [(3,), (2, 3), (2, 3, 4)])
+def test_parallel_paths_need_one_rebuild_and_the_first_card_fits(lanes):
+    level = replace(load_level_config(), rubble_count=0, spring_count=0)
+    game = ExpeditionSession(seed=159, level=level, minimum_escape_actions=1, escape_margin=0)
+    game.activated_altars = frozenset(room.kind for room in level.altars)
+    game.board[3][6] = replace(game.board[3][6], special_state="unlocked")
+    for row in lanes:
+        for col in range(1, 6):
+            game.board[row][col] = Tile("straight", (False, True, False, True), event_resolved=True)
+        if row != 3:
+            for col in (0, 6):
+                game.board[row][col] = Tile("corner", (row == 4, col == 0, row == 2, col == 6),
+                                            event_resolved=True)
+    game.player_pos = (3, 5)
+    assert game.move(level.core.pos)[0]
+    assert game.escape_route is None and len(game.fallen) == 4
+    trail = game.escape_trail
+    gap = game.rebuild_site
+    assert set(trail) & game.fallen == {gap}
+    for pos in trail[1:]:
+        if pos == gap:
+            assert not game.movement_preview(pos)[0]
+            assert game.rebuild_card_ready and game.select_card(0)
+            assert game.selected_card.event_category == "neutral"
+            assert game.place(pos)[0]
+            assert pos not in game.fallen and game.rebuild_site is None
+            assert not game.rebuild_card_ready
+        else:
+            assert game.move(pos)[0]
+    assert game.status == GameStatus.WON and game.escape_actions_left == 0
+    assert game.build_turn == 1 and game.board[gap[0]][gap[1]] is not None
+    game.restart()
+    assert game.rebuild_site is None and not game.rebuild_card_ready
 
 
 def test_returning_without_treasure_does_not_win():
@@ -89,7 +128,7 @@ def test_pickup_and_warned_waves_clear_build_sites_beside_a_walkable_route():
     game = take_treasure()
     first = game.fallen
     forecast = set(game.unstable)
-    assert len(first) == len(forecast) == 2 and not first.intersection(forecast)
+    assert len(first) == 4 and len(forecast) == 3 and not first.intersection(forecast)
     for r, c in first:
         assert abs(r - 3) + abs(c - 3) <= 2
         assert game.board[r][c] is None and not game.movement_preview((r, c))[0]
@@ -103,27 +142,56 @@ def test_pickup_and_warned_waves_clear_build_sites_beside_a_walkable_route():
 
 
 @pytest.mark.parametrize("seal", [False, True])
-def test_rebuild_pit_then_guard_cannot_follow_across_falling_floor(seal):
+def test_room_built_on_pit_survives_departure_and_can_be_revisited(seal):
     game = staged_escape()
     pit = (3, 2)
     game._collapse((pit,))
     assert game.select_card(0)
     result = game.place_with_seal(pit, 0) if seal else game.place(pit)
-    assert result[0] and game.bridge_underfoot == pit
+    assert result[0] and pit not in game.fallen
     assert not game.move((0, 0))[0] and game.board[3][2] is not None
-    game.guard_pos, game.guard_next = (3, 1), pit
     assert game.select_card(0) and game.place((3, 3))[0]
-    assert game.board[3][2] is None and game.bridge_underfoot is None
-    assert game.guard_pos != pit and game.guard_next != pit
-    assert not game.move(pit)[0]
-    assert game.select_card(0) and game.place(pit)[0]
+    assert game.board[3][2] is not None and game.move(pit)[0]
+
+
+@pytest.mark.parametrize("warned", [False, True])
+@pytest.mark.parametrize("hp", [1, 4])
+def test_fall_returns_to_source_and_preserves_pit(warned, hp):
+    game = staged_escape()
+    source, pit = game.player_pos, (3, 2)
+    if warned:
+        game.board[3][2] = Tile("cross", (True,) * 4)
+        game.unstable = (pit,)
+        game.escape_actions_used = 1
+    else:
+        game._collapse((pit,))
+    game.resources = replace(game.resources, hp=hp)
+    actions = game.escape_actions_left
+    assert game.move(pit) == (True, "pit_fall")
+    assert game.player_pos == source and game.resources.hp == hp - 1
+    assert game.escape_actions_left == actions - 1
+    assert pit in game.fallen and game.board[3][2] is None
+    assert game.current_event.hp_delta == -1
+    assert (game.status == GameStatus.LOST) == (hp == 1)
+
+
+def test_crack_collapses_if_player_stays_to_use_tool():
+    game = staged_escape()
+    source, target = game.player_pos, (3, 2)
+    game.board[3][2] = Tile("cross", (True,) * 4)
+    game.unstable = (target,)
+    assert game.move(target)[0] and game.player_pos == target
+    hp = game.resources.hp
+    assert game.use_medkit()[0]
+    assert game.resources.hp == hp and game.player_pos == source
+    assert target in game.fallen and game.board[3][2] is None
 
 
 def test_revisiting_vault_does_not_reset_countdown():
     game = take_treasure()
     assert game.move((3, 2))[0] and game.move((3, 3))[0]
-    assert game.status == GameStatus.PLAYING and game.escape_actions_left == 8
-    assert game.escape_actions_total == 10 and game.escape_actions_used == 2
+    assert game.status == GameStatus.PLAYING and game.escape_actions_left == 7
+    assert game.escape_actions_total == 9 and game.escape_actions_used == 2
 
 
 def test_budget_scales_with_route_and_last_action_can_win():
@@ -248,8 +316,8 @@ def test_public_replay_wins_and_preserves_classic_and_endless_core_goals():
     first, steps = replay_demo()
     second, other_steps = replay_demo()
     assert len(steps) == 28 and steps == other_steps and snapshot(first) == snapshot(second)
-    assert first.status == GameStatus.WON and first.escape_actions_left == 4
-    assert first.resources.hp == 2 and first.build_turn == 11
+    assert first.status == GameStatus.WON and first.escape_actions_left == 3
+    assert first.resources.hp == 2 and first.build_turn == 12
     classic, _ = replay_classic()
     assert classic.status == GameStatus.WON and classic.player_pos == classic.level.core.pos
     run = EndlessRun(ExpeditionSession(seed=159, level=chain_level()))
@@ -257,3 +325,11 @@ def test_public_replay_wins_and_preserves_classic_and_endless_core_goals():
     for col in (1, 2, 3):
         assert run.session.move((3, col))[0]
     assert run.session.status == GameStatus.WON and run.can_advance
+def test_build_on_forecast_cell_when_wave_is_due():
+    game = staged_escape()
+    target = (3, 2)
+    game.unstable = (target,)
+    game.escape_actions_used = 1
+    assert game.select_card(0) and game.place(target)[0]
+    assert game.player_pos == target and game.board[3][2] is not None
+    assert target not in game.fallen and target not in game.unstable

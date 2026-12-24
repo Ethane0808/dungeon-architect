@@ -43,22 +43,25 @@ def test_full_expedition_inputs_pick_up_then_escape_before_victory(screen, monke
     replay_inputs(app, actions[:22])
     game = app.session
     assert game.status == GameStatus.PLAYING and game.treasure_taken
-    assert game.player_pos == game.level.core.pos and game.escape_actions_left == 10
+    assert game.player_pos == game.level.core.pos and game.escape_actions_left == 9
     assert app.event_feedback.category == "treasure" and not needs_event_panel(app.event_feedback)
     labels = rendered_labels(app, screen)
-    assert {"TAKEN", "EXIT A4", "Actions left: 10", "6 steps to exit"} <= set(labels)
+    assert {"TAKEN", "EXIT A4", "Actions left: 9", "6 steps to exit"} <= set(labels)
+    assert "Rebuild at C4" in labels
     assert "VICTORY" not in labels
     assert not any(call.args == ("victory",) for call in app.audio.play.call_args_list)
     assert any(call.args == ("altar",) for call in app.audio.play.call_args_list)
-    assert not app.move((3, 5)) and game.escape_actions_left == 10
+    assert not app.move((3, 5)) and game.escape_actions_left == 9
     now += QUAKE_MS - 1
     key(app, pygame.K_LEFT)
-    assert game.player_pos == game.level.core.pos and game.escape_actions_left == 10
+    assert game.player_pos == game.level.core.pos and game.escape_actions_left == 9
     for action in actions[22:]:
         now += QUAKE_MS + 1
+        if action["action"] == "build":
+            assert {"Card 1 for C4", "Rebuild C4 · Quiet"} <= set(rendered_labels(app, screen))
         replay_inputs(app, [action])
     assert game.status == GameStatus.WON and game.player_pos == game.level.start.pos
-    assert game.escape_actions_left == 4
+    assert game.escape_actions_left == 3
     assert "VICTORY" not in rendered_labels(app, screen)
     ready_at = app.end_started_at + END_PANEL_DELAY_MS
     monkeypatch.setattr(pygame.time, "get_ticks", lambda: ready_at)
@@ -66,6 +69,37 @@ def test_full_expedition_inputs_pick_up_then_escape_before_victory(screen, monke
     assert "VICTORY" in labels
     assert any("treasure is safe" in label for label in labels)
     assert sum(call.args == ("victory",) for call in app.audio.play.call_args_list) == 1
+
+
+def test_rebuild_instructions_in_chinese(screen, monkeypatch):
+    app = GameApp(ExpeditionSession(seed=159))
+    app.renderer.toggle_language()
+    now = 1000
+    monkeypatch.setattr(pygame.time, "get_ticks", lambda: now)
+    actions = json.loads(DEFAULT_DEMO_PATH.read_text(encoding="utf-8"))["actions"]
+    for action in actions[:25]:
+        now += QUAKE_MS + 1
+        replay_inputs(app, [action])
+    assert {"用第 1 張補 C4", "在 C4 重建 · 平靜"} <= set(rendered_labels(app, screen))
+
+
+@pytest.mark.parametrize("keyboard", [True, False])
+def test_walk_into_unbuilt_pit_shows_damage(screen, keyboard):
+    from tests.test_expedition import staged_escape
+
+    game = staged_escape()
+    app = GameApp(game)
+    pit = (3, 2)
+    game._collapse((pit,))
+    game.selected_index = None
+    source, hp = game.player_pos, game.resources.hp
+    if keyboard:
+        key(app, pygame.K_RIGHT)
+    else:
+        click(app, cell_rect(pit).center)
+    assert game.resources.hp == hp - 1 and game.player_pos == source
+    assert game.board[3][2] is None and pit in game.fallen
+    assert app.message == game.current_event.message
 
 
 def test_collapse_defeat_explains_timeout_with_hp_remaining(screen, monkeypatch):

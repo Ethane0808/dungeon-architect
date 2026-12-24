@@ -73,8 +73,8 @@ GUIDE_PAGES = (
     ("Exploration and Survival", (
         ("ROOM CARDS", "Straights are usually quiet. T junctions often hold danger. Dead ends and crossroads can reveal special events."),
         ("FIRST ENTRY", "A room reveals its event only once. Rations give 1 or 2 supplies. Healing herbs restore 1 HP. Darts cost 1 HP, falling stone costs 2 HP, and thorns cost 1 supply."),
-        ("BARBED CHEST", "Press E or click Open chest to trade 1 HP for up to 2 supplies. Leave it for later if your pack is full or you have only 1 HP."),
-        ("ALTARS & CORE", "Activate both altars. In expeditions, take the treasure from the vault and return to Start before collapse. Each successful escape action costs one turn. Endless floors end at the core."),
+        ("MIMIC", "Press E or click Open chest. A mimic gives supplies 60% of the time. Otherwise it bites for 1 HP. You can leave and return later."),
+        ("ALTARS & CORE", "Activate both altars. Take the treasure and return to Start. Build rooms over pits. Stepping into a pit costs 1 HP. Orange cracks collapse every two actions. Endless floors end at the core."),
     )),
     ("Advanced Tools and Strategy", (
         ("DOOR SEAL", "Select a card and press F to cycle its open doors. Build to seal the marked door for 1 supply. You have three seals per expedition."),
@@ -91,11 +91,11 @@ LINE = (70, 83, 102)
 STEEL = (145, 163, 182)
 TEXT = (235, 233, 222)
 MUTED = (174, 185, 198)
-TEAL = (56, 210, 232)
-GOLD = (255, 210, 91)
+TEAL = (110, 215, 213)
+GOLD = (237, 199, 120)
 RED = (255, 99, 108)
-PURPLE = (187, 139, 255)
-BUILD_GREEN = (103, 235, 116)
+PURPLE = (186, 164, 235)
+BUILD_GREEN = (115, 223, 157)
 VINE_SPIRES = (145, 160, 88)
 SPRING = (99, 214, 228)
 EVENT_COLORS = {"supply": TEAL, "danger": RED, "guard": RED, "neutral": MUTED, "relic": PURPLE,
@@ -175,7 +175,7 @@ def persistent_event_marker(tile) -> str | None:
     if tile.event_category == "neutral":
         return None
     if tile.event_category == "danger" and tile.event_resolved:
-        return "barbed-cache" if tile.trapped_cache else None
+        return "mimic" if tile.trapped_cache else None
     return tile.event_icon or tile.event_category
 
 
@@ -707,6 +707,38 @@ class GameRenderer:
         sprite = art[kind]
         surface.blit(sprite, sprite.get_rect(center=center))
 
+    def card_doors(self, surface, rect, doors):
+        """List the open doors in compass order so an unselected card is readable."""
+        self.text(surface, "Doorways", (rect.x + 122, rect.y + 73), MUTED, self.small_font)
+        x = rect.x + 214
+        for side, opened in zip(("North", "East", "South", "West"), doors):
+            if opened:
+                label = self.small_font.render(self.t(side), True, TEXT)
+                box = pygame.Rect(x, rect.y + 68, label.get_width() + 14, 24)
+                pygame.draw.rect(surface, (40, 53, 73), box, border_radius=4)
+                surface.blit(label, label.get_rect(center=box.center))
+                x = box.right + 4
+
+    def map_key(self, surface):
+        stone_frame(surface, (20, 532, 181, 162), RECESS)
+        self.text(surface, "Map key", (33, 542), TEXT, self.heading_font)
+        for row, (caption, color) in enumerate((("Build here", BUILD_GREEN), ("Plan a route", TEAL),
+                                                ("Guard target", GOLD))):
+            y = 584 + row * 36
+            icon = pygame.Rect(35, y - 8, 19, 17)
+            if row == 0:
+                pygame.draw.rect(surface, color, icon, 2)
+                pygame.draw.line(surface, color, (40, y), (48, y), 2)
+                pygame.draw.line(surface, color, (44, y - 4), (44, y + 4), 2)
+            elif row == 1:
+                for corner, dx, dy in ((icon.topleft, 1, 1), (icon.bottomright, -1, -1)):
+                    x, cy = corner
+                    pygame.draw.lines(surface, color, False, [(x + dx*7, cy), corner, (x, cy + dy*7)], 2)
+            else:
+                pygame.draw.polygon(surface, color, [(35, y-2), (45, y-2), (45, y-7),
+                                                     (55, y), (45, y+7), (45, y+2), (35, y+2)])
+            self.text(surface, caption, (65, y - 10), TEXT, self.font)
+
     def card_event_odds(self, surface, rect, weights):
         """Show the room template's distribution, shared by every card of its kind."""
         names = {"supply": "Supplies", "danger": "Trap", "neutral": "Quiet", "relic": "Special"}
@@ -877,15 +909,15 @@ class GameRenderer:
         cell = cell_rect(session.player_pos)
         pygame.draw.rect(surface, GOLD, cell.inflate(-6, -6), 2, border_radius=6)
         stone_frame(surface, panel, RECESS, GOLD)
-        self.text(surface, "Barbed chest", (panel.x + 10, panel.y + 6), GOLD, self.small_font)
+        self.text(surface, "Mimic", (panel.x + 10, panel.y + 6), GOLD, self.small_font)
         self.button(surface, cache_button_rect(session.player_pos), "Open chest  [E]", enabled)
-        detail = Message("Pay 1 HP for {gain} Supplies, or leave it here.", gain=gain)
+        detail = Message("60%: +{gain} supplies   /   40%: -1 HP", gain=gain)
         if session.resources.hp <= 1:
             detail = "Need at least 2 HP"
         elif not gain:
             detail = "Supplies full"
         self.text(surface, detail, (panel.x + 10, panel.y + 34), TEXT, self.small_font)
-        self.text(surface, "Barbed wire binds a ration chest.", (panel.x + 10, panel.y + 58), TEXT, self.small_font)
+        self.text(surface, "Open it now or leave it for later.", (panel.x + 10, panel.y + 58), TEXT, self.small_font)
         self.button(surface, event_close_rect(session.player_pos), "Close")
 
     def encounter_prompt(self, surface, session, elapsed):
@@ -1205,7 +1237,7 @@ class GameRenderer:
                                 surface.blit(gate, gate.get_rect(center=(x, y)).clamp(rect))
                         self.text(surface, "C+" if session.core_unlocked else "C-",
                                   (rect.left + 7, rect.top + 5), color, self.small_font)
-                    elif (tile.event_category == "supply" or tile.event_icon == "supply") and (
+                    elif (tile.event_category == "supply" or tile.event_icon in ("supply", "mimic-spent")) and (
                         tile.event_resolved and not tile.trapped_cache
                     ):
                         self.supply_chest(surface, pos, session.player_pos, event_feedback, feedback_age)
@@ -1219,6 +1251,9 @@ class GameRenderer:
                 elif fits:
                     surface.blit(self.legal_tint, rect)
                     pygame.draw.rect(surface, BUILD_GREEN, rect, width=2)
+                    x, y = rect.left + 11, rect.top + 11
+                    pygame.draw.line(surface, BUILD_GREEN, (x-4, y), (x+4, y), 2)
+                    pygame.draw.line(surface, BUILD_GREEN, (x, y-4), (x, y+4), 2)
                 elif pos in planning:
                     pygame.draw.rect(surface, (*TEAL, 35), rect, width=1)
                     dash = 8
@@ -1230,8 +1265,6 @@ class GameRenderer:
                         pygame.draw.line(surface, TEAL, (rect.right, y), (rect.right, min(y + dash, rect.bottom)), 2)
                 elif pos in frontier:
                     pygame.draw.circle(surface, TEAL, rect.center, 3)
-                if pit and tile is not None:
-                    pygame.draw.lines(surface, GOLD, False, [rect.bottomleft, rect.midbottom, rect.bottomright], 3)
                 if chisel_mode and fits:
                     pygame.draw.rect(surface, GOLD, rect, width=2, border_radius=7)
         if escaping and not terminal:
@@ -1263,7 +1296,12 @@ class GameRenderer:
             self.text(surface, str(index + 1), (BOARD_RECT.left - 12, cell_rect((index, 0)).centery - 8),
                       MUTED, self.small_font)
         stone_frame(surface, (20, 86, 181, 159), RECESS)
-        heading = "Treasure secured" if escaping else "Objectives"
+        heading = "Objectives"
+        if escaping:
+            heading = "Reach the exit"
+        elif mvp:
+            heading = "Reach the vault" if session.core_unlocked and treasure_mode else (
+                "Reach the core" if session.core_unlocked else "Activate altars")
         self.text(surface, self.fit_text(heading, 155, self.heading_font), (33, 102), TEXT, self.heading_font)
         if escaping:
             self.objective_chip(surface, pygame.Rect(33, 129, 155, 28), "TREASURE", "TAKEN", GOLD)
@@ -1310,10 +1348,13 @@ class GameRenderer:
             self.text(surface, "Next move", (33, 385), TEXT, self.heading_font)
             self.text(surface, Message("Return to {cell}", cell=cell_label(session.level.start.pos)),
                       (33, 412), TEAL)
-            route = session.escape_route
+            route = session.escape_trail
             if route:
                 self.text(surface, Message("{steps} steps to exit", steps=len(route) - 1), (33, 437), GOLD, self.small_font)
-            if session.last_collapse:
+            if session.rebuild_site is not None:
+                hint = "Card 1 for {cell}" if session.rebuild_card_ready else "Rebuild at {cell}"
+                self.text(surface, Message(hint, cell=cell_label(session.rebuild_site)), (33, 465), TEAL, self.small_font)
+            elif session.last_collapse:
                 cells = ", ".join(cell_label(pos) for pos in session.last_collapse)
                 self.wrapped_text(surface, Message("Floor fell: {cells}", cells=cells),
                                   pygame.Rect(33, 460, 155, 37), TEXT)
@@ -1349,6 +1390,8 @@ class GameRenderer:
         notice = session.current_event
         if notice is not None and not terminal and not interaction_open:
             self.event_panel(surface, notice, compact=True)
+        elif mvp and not terminal and not interaction_open:
+            self.map_key(surface)
         faces_sealed_core = False
         chisel_hint = None
         new_loops = 0
@@ -1399,6 +1442,8 @@ class GameRenderer:
                     new_loops = loops_closed_by_room(session.board, hovered_pos, doors)
                     seals_exits, wakes_guard = session.build_warnings(hovered_pos, doors)
             border = (TEAL if reason == "not_at_build_frontier" else BUILD_GREEN if ok else RED) if card is not None or walking or chisel_mode else MUTED
+            if hovered_pos == session.player_pos and not chisel_mode:
+                border = STEEL
             pygame.draw.rect(surface, border, rect, width=3, border_radius=7)
             if chisel_hint is not None:
                 source = cell_rect(session.player_pos)
@@ -1417,7 +1462,7 @@ class GameRenderer:
             surface.set_clip(BOARD_RECT.clip(clip))
             if event_feedback.category == "treasure":
                 pickup_effect(surface, cell_rect(event_feedback.pos).center, feedback_age)
-            else:
+            elif event_feedback.icon not in ("mimic-bite", "mimic-loot"):
                 event_effect(surface, cell_rect(event_feedback.pos), event_feedback, feedback_age, self.room_events)
             surface.set_clip(clip)
         if mvp and session.guard_pos is not None and not terminal:
@@ -1447,6 +1492,11 @@ class GameRenderer:
         surface.blit(explorer, explorer.get_rect(center=player_center))
         if escaping:
             carried_treasure(surface, player_center, now_ms)
+        if event_feedback and event_feedback.icon in ("mimic-bite", "mimic-loot") and not terminal:
+            clip = surface.get_clip()
+            surface.set_clip(BOARD_RECT.clip(clip))
+            event_effect(surface, cell_rect(event_feedback.pos), event_feedback, feedback_age, self.room_events)
+            surface.set_clip(clip)
         if mvp and not (chisel_mode or terminal or help_open):
             destination = hovered_pos
             if destination not in legal and pending_plan is not None and pending_plan.steps == 0:
@@ -1454,6 +1504,18 @@ class GameRenderer:
             if destination in legal:
                 step = session.guard_next
                 self.build_position_preview(surface, destination, step if step and session.visible(step) else None)
+        if escaping and not terminal:
+            turns = 2 - session.escape_actions_used % 2
+            color = (255, 158, 94) if turns == 1 else GOLD
+            for pos in session.unstable:
+                if not session.visible(pos):
+                    continue
+                cell = cell_rect(pos)
+                badge = pygame.Rect(cell.right - 32, cell.top + 5, 27, 21)
+                pygame.draw.rect(surface, RECESS, badge, border_radius=4)
+                pygame.draw.rect(surface, color, badge, 1, border_radius=4)
+                label = self.small_font.render(f"! {turns}", True, color)
+                surface.blit(label, label.get_rect(center=badge.center))
         if fog:
             clouds = mist_texture()
             tick = pygame.time.get_ticks()
@@ -1469,7 +1531,7 @@ class GameRenderer:
         for index, card in enumerate(session.draw_result.cards):
             rect = CARD_RECTS[index]
             selected = session.selected_index == index
-            stone_frame(surface, rect, (40, 48, 60) if selected else PANEL,
+            stone_frame(surface, rect, (39, 45, 64) if selected else PANEL,
                         GOLD if selected else LINE, cut=10)
             stone_frame(surface, (rect.x + 9, rect.y + 23, 98, 98), RECESS, cut=10)
             if selected:
@@ -1483,15 +1545,25 @@ class GameRenderer:
             self.text(surface, ROOM_NAMES.get(card.kind, card.kind.replace('_', ' ').title()),
                       (rect.x + 122, rect.y + 12), font=self.heading_font)
             trait, trait_color = ROOM_TRAITS.get(card.kind, ("Unknown event", MUTED))
-            if isinstance(session, TutorialSession):
+            rebuild_card = escaping and index == 0 and session.rebuild_card_ready
+            if rebuild_card:
+                trait = Message("Rebuild {cell} · Quiet", cell=cell_label(session.rebuild_site))
+                trait_color = TEAL
+            elif isinstance(session, TutorialSession):
                 trait, trait_color = "Scripted tutorial event", GOLD
             self.text(surface, trait, (rect.x + 122, rect.y + 38), trait_color, self.small_font)
             if selected:
-                self.card_event_odds(surface, rect, event_weights[card.kind])
+                self.card_event_odds(surface, rect, (("neutral", 1),) if rebuild_card else event_weights[card.kind])
+            else:
+                self.card_doors(surface, rect, shown_doors)
             pygame.draw.line(surface, LINE, (rect.x + 122, rect.y + 107), (rect.right - 16, rect.y + 107))
             if selected and seal_direction is not None:
                 playable = bool(planning)
                 fit_message = "Seal fits this rotation" if playable else "No fit with this seal"
+            elif selected and not chisel_mode and mvp and legal:
+                playable, fit_message = True, "Build on a + tile"
+            elif selected and not chisel_mode and mvp and planning:
+                playable, fit_message = True, "Plan on a dashed tile"
             else:
                 playable = index in session.draw_result.legal_card_indices
                 fit_message = "Fits in some rotation" if playable else "No fit on this map"
@@ -1500,7 +1572,10 @@ class GameRenderer:
             if selected:
                 self.text(surface, Message("Rotation {angle} deg", angle=session.rotations[index] * 90),
                           (rect.right - 112, rect.y + 117), MUTED, self.small_font)
-            self.text(surface, str(index + 1), (rect.right - 25, rect.y + 15), GOLD if selected else MUTED)
+            key_box = pygame.Rect(rect.right - 40, rect.top + 12, 25, 24)
+            pygame.draw.rect(surface, GOLD if selected else LINE, key_box, border_radius=4)
+            digit = self.font.render(str(index + 1), True, RECESS if selected else TEXT)
+            surface.blit(digit, digit.get_rect(center=key_box.center))
 
         sealed = mvp and session.blocked and session.exits_sealed(session.board, session.player_pos)
         blocked_hint = ("All exits are sealed. Press N to restart." if sealed else
@@ -1533,13 +1608,20 @@ class GameRenderer:
             if hovered_tile and not chisel_mode:
                 kind = "bell" if hovered_tile.kind == "bell" else hovered_tile.event_icon
                 feedback = ENCOUNTERS.get(kind, feedback)
-            if hovered_tile and hovered_tile.kind == "rubble":
+            if hovered_pos == session.player_pos and session.selected_card is not None and not chisel_mode:
+                feedback = Message("You are at {cell}.", cell=cell_label(hovered_pos))
+                if legal and session.selected_card is not None:
+                    feedback = Message("You are at {cell}. Click a + tile to build.", cell=cell_label(hovered_pos))
+            elif hovered_tile and hovered_tile.kind == "rubble":
                 feedback = movement_message("rubble")
+            elif escaping and hovered_pos in session.unstable and hovered_pos in legal and not chisel_mode:
+                feedback = "Building here repairs the cracked floor."
+            elif escaping and hovered_pos in session.unstable and not chisel_mode:
+                feedback = ("Cracked floor gives way on your next action." if session.escape_actions_used % 2
+                            else "Cracked floor gives way in two actions.")
             elif escaping and hovered_pos in session.fallen and not chisel_mode:
-                if hovered_tile:
-                    feedback = "This room falls when you leave."
-                elif session.selected_card is None or hovered_pos in legal:
-                    feedback = "Build across the pit. The room falls when you leave."
+                if session.selected_card is None or hovered_pos in legal:
+                    feedback = "Build a room here. Walking into the pit costs 1 HP."
             elif hovered_tile and hovered_tile.kind == "spring" and not chisel_mode:
                 if hovered_tile.event_resolved:
                     feedback = "The well is dry. The room is still passable."

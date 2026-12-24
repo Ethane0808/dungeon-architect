@@ -100,17 +100,20 @@ class BuildSession:
         return updated.supplies - self.resources.supplies
 
     def open_trapped_cache(self) -> bool:
-        """Trade one HP for the supplies that fit. Unopened chests survive revisits."""
+        """Resolve one mimic, independently of future cards and room revisits."""
         if self.resources.hp <= 1 or not self.trapped_cache or not self.cache_gain:
             return False
         row, col = self.player_pos
         tile = self.board[row][col]
         assert tile is not None and tile.event_category is not None
-        gain = self.cache_gain
-        self.resources = self.resources.apply(hp_delta=-1, supplies_delta=gain)
-        self.board[row][col] = replace(tile, trapped_cache=0, event_icon="supply")
-        self.current_event = EventNotification(self.player_pos, tile.event_category,
-                                               "Wire cuts your hand. The rations are yours.", -1, gain, icon="barbed-cache")
+        bitten = Random(f"mimic:{self.seed}:{row}:{col}").randrange(100) < 40
+        hp, gain = (-1, 0) if bitten else (0, self.cache_gain)
+        self.resources = self.resources.apply(hp_delta=hp, supplies_delta=gain)
+        self.board[row][col] = replace(tile, trapped_cache=0, event_icon="mimic-spent")
+        self.current_event = EventNotification(
+            self.player_pos, "danger" if bitten else "supply",
+            "It snaps at your fingers!" if bitten else "The mimic spits out a ration pouch.",
+            hp, gain, icon="mimic-bite" if bitten else "mimic-loot")
         return True
 
     def move(self, pos: Position) -> tuple[bool, str]:

@@ -740,7 +740,7 @@ def test_quiet_event_has_text_feedback_but_no_map_effect(app):
     (Tile("room", (True,) * 4, event_category="danger", event_resolved=True, event_icon="falling-stone"), None),
     (Tile("room", (True,) * 4, event_category="danger", event_resolved=True, event_icon="thorn"), None),
     (Tile("room", (True,) * 4, event_category="danger", event_resolved=True,
-          event_icon="barbed-cache", trapped_cache=2), "barbed-cache"),
+          event_icon="barbed-cache", trapped_cache=2), "mimic"),
     (Tile("room", (True,) * 4, event_category="neutral", event_resolved=True), None),
     (Tile("room", (True,) * 4, event_category="relic", event_resolved=True, event_icon="relic"), "relic"),
 ])

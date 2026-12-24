@@ -44,11 +44,11 @@ def key(app, code):
 
 
 @pytest.mark.parametrize("use_mouse", [False, True])
-def test_barbed_chest_shows_cost_and_accepts_keyboard_or_mouse(screen, use_mouse):
+def test_mimic_shows_odds_and_accepts_keyboard_or_mouse(screen, use_mouse):
     app = GameApp(MvpSession(seed=0))
     key(app, pygame.K_1)
     click(app, cell_rect((2, 0)).center)
-    assert "Pay 1 HP for 2 Supplies, or leave it here." in labels(app, screen)
+    assert "60%: +2 supplies   /   40%: -1 HP" in labels(app, screen)
     key(app, pygame.K_h)
     key(app, pygame.K_e)
     assert app.session.trapped_cache == 2
@@ -58,10 +58,10 @@ def test_barbed_chest_shows_cost_and_accepts_keyboard_or_mouse(screen, use_mouse
     else:
         key(app, pygame.K_e)
     assert app.event_feedback == app.session.current_event
-    assert {"-1 HP", "+2 Supplies"} <= set(labels(app, screen))
-    assert app.session.resources == Resources(4, 5, 4, 5)
+    assert "+2 Supplies" in labels(app, screen)
+    assert app.session.resources == Resources(5, 5, 4, 5)
     tile = app.session.board[2][0]
-    assert tile.event_icon == "supply" and tile.trapped_cache == 0
+    assert tile.event_icon == "mimic-spent" and tile.trapped_cache == 0
     with patch.object(app.renderer, "supply_chest", wraps=app.renderer.supply_chest) as chest:
         app.draw(screen)
     assert chest.call_count == 1
@@ -521,7 +521,7 @@ def test_guide_pages_work_in_hall_and_game_and_block_gameplay_input(app, screen)
         key(app, pygame.K_h)
         assert GUIDE_PAGES[0][0] in labels(app, screen)
         click(app, GUIDE_NEXT_RECT.center)
-        assert "BARBED CHEST" in labels(app, screen)
+        assert "MIMIC" in labels(app, screen)
         key(app, pygame.K_RIGHT)
         key(app, pygame.K_RIGHT)
         assert "LOOP REWARD" in labels(app, screen)

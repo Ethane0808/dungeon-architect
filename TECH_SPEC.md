@@ -118,6 +118,8 @@ pygame 自動導航每 250ms 最多取 `BuildPlan.path` 的下一格，並呼叫
 
 狀態為 `PLAYING`、`WON` 或 `LOST`。HP 歸零為 LOST；全部祭壇啟動並進入核心為 WON。終局拒絕選卡、旋轉、放置、移動與工具，僅保留重開及離開。blocked 只代表沒有普通合法放置，不代表敗北；不做全局可解性偵測。`restart()` 以原始設定及 seed 還原整局。
 
-主程式改用 `ExpeditionSession`，覆寫 `_check_objective()`：進入解鎖核心時設 `treasure_taken`，以 `shortest_path()` 取得回程長度，初始化 `escape_actions_total = max(minimum_escape_actions, 距離 + escape_margin)`（預設 10、4）。取寶保持 PLAYING；攜寶返回 `level.start.pos` 才 WON。成功入房、鑿壁、醫療包、開寶箱及事件選擇各計一次撤離行動；封門建造沿用入房流程，避免重複扣除。到零且仍 PLAYING 時 LOST，`loss_reason` 記錄崩塌；最後一步抵達出口 WON，HP 耗盡優先 LOST。`restart()` 清除寶藏、額度與撤離守衛停頓。
+主程式改用 `ExpeditionSession`，覆寫 `_check_objective()`：進入解鎖核心時設 `treasure_taken`，以 `shortest_path()` 取得回程長度，初始化 `escape_actions_total = max(minimum_escape_actions, 距離 + escape_margin)`（預設 9、3）。取寶保持 PLAYING；攜寶返回 `level.start.pos` 才 WON。成功入房、鑿壁、醫療包、開寶箱及事件選擇各計一次撤離行動；封門建造沿用入房流程，避免重複扣除。到零且仍 PLAYING 時 LOST，`loss_reason` 記錄崩塌；最後一步抵達出口 WON，HP 耗盡優先 LOST。`restart()` 清除寶藏、額度與撤離守衛停頓。
 
-解封前沿用基底流程。撤離時守衛命中後，改沿玩家往寶庫的路線退開最多兩格，下一次移動／建造停頓並重新預告。`escape_route` 是既有可通行房間的幾何最短路線，不包含守衛預測。陷落時清空棋盤格，另以 fallen 記錄深坑位置以供原有建造規則使用。旅人離開建在深坑上的房間時，該格再次清空；每兩次成功行動重新檢查預告格。`CollapseEffects` 顯示裂紋與碎石動畫。無盡樓層仍建立 `MvpSession`，教學仍繼承基底核心目標。
+取寶時，`_return_gaps()` 依序嘗試移除一至三間普通房，逐次以最短路徑檢查是否仍有繞路。原回程只拆一格，記為 `rebuild_site`，其餘缺口限於旁支。湊入附近的陷落格後總計最多四格。若找不到合適的斷點則保留原路。`escape_route` 僅計入已連通的房間。`escape_trail` 在棋盤副本模擬重建，供路線提示及後續崩塌保護使用。施工格可達時，`_refresh_draw()` 從合法放置清單挑選對應門向，將第 1 張設成平靜房間。
+
+陷落格清空並記入 `fallen`，沿用原有建造規則。施工成功後從 `fallen` 移除該格，保留普通房間。走入未修復的深坑或在裂縫坍塌時踏在該格會退回原先的房間並扣 1 HP。每兩次成功行動重新檢查最多三個預告格。`CollapseEffects` 顯示分岔裂縫、深坑及碎石動畫。守衛命中後朝寶庫退開最多兩格，下一次移動或建造停頓並重新預告。無盡樓層仍建立 `MvpSession`，教學仍繼承基底核心目標。

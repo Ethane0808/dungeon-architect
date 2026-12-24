@@ -6,11 +6,46 @@ from random import Random
 import pygame
 
 
+def _fissure(size, urgent):
+    """Pixel-art fracture with a recessed lip, branching seams and a hot core."""
+    art = pygame.Surface((42, 42), pygame.SRCALPHA)
+    main = [(4, 36), (11, 29), (10, 25), (21, 20), (18, 15), (27, 12), (28, 8), (37, 3)]
+    forks = [[(19, 21), (26, 23), (31, 21), (38, 25)],
+             [(12, 24), (11, 18), (6, 15), (5, 10)],
+             [(25, 23), (24, 29), (30, 35)]]
+    if urgent:
+        forks.extend([[(19, 15), (15, 9), (11, 8)], [(11, 29), (16, 32), (16, 39)]])
+    for color, width in [((247, 81, 22, 35), 10), ((242, 83, 21, 70), 7),
+                         ((13, 7, 20), 5), ((145, 43, 19), 3), ((255, 118, 28), 2)]:
+        pygame.draw.lines(art, color, False, main[1:-1], width)
+        pygame.draw.line(art, color, main[0], main[1], max(1, width // 2))
+        pygame.draw.line(art, color, main[-2], main[-1], max(1, width // 2))
+        for fork in forks:
+            pygame.draw.lines(art, color, False, fork[:-1], max(1, width - 2))
+            pygame.draw.line(art, color, fork[-2], fork[-1], max(1, width // 3))
+    hot = (255, 249, 186) if urgent else (255, 202, 92)
+    pygame.draw.lines(art, hot, False, main[1:-1])
+    if urgent:
+        pygame.draw.lines(art, hot, False, main[2:5], 2)
+    for fork in forks:
+        pygame.draw.lines(art, hot, False, fork[:3 if urgent else 2])
+    for x, y in [(8, 22), (15, 13), (22, 27), (29, 15), (18, 26), (32, 9)]:
+        pygame.draw.polygon(art, (32, 19, 24), [(x-1, y), (x+2, y-1), (x, y+2)])
+        pygame.draw.line(art, (219, 110, 56), (x-1, y), (x+1, y-1))
+        art.set_at((x+1, y+2), hot)
+    return pygame.transform.scale(art, (size, size))
+
+
 class CollapseEffects:
     def __init__(self, board_rect, cell_size):
         self.board = pygame.Rect(board_rect)
         self.cell_size = cell_size
         self.layer = pygame.Surface(self.board.size, pygame.SRCALPHA)
+        self.cracks = {}
+        for urgent in (False, True):
+            crack = _fissure(cell_size, urgent)
+            for turn in range(4):
+                self.cracks[urgent, turn] = pygame.transform.rotate(crack, turn * 90)
         self.last_wave = None
         self.falling_since = {}
         rng = Random("treasure-collapse-art")
@@ -44,6 +79,18 @@ class CollapseEffects:
             surface.blit(floor, (dest.x + left, dest.y + drop), slab)
         brightness = round(255 - 108 * t)
         surface.fill((brightness,) * 3, dest, special_flags=pygame.BLEND_RGB_MULT)
+        # Split the paving into uneven ledges around a dark void.
+        rng = Random(r * 97 + c)
+        points = []
+        for side in (-1, 1):
+            xs = [0, 5, 9, 12, 18, 23, 29, 31, 37, 42]
+            for x in xs if side < 0 else reversed(xs):
+                depth = 10 if x in (0, 42) else rng.randrange(6, 16)
+                points.append((dest.x + x * (size - 1) // 42, dest.centery + round(side * depth * t * size / 42)))
+        if t > 0:
+            pygame.draw.polygon(surface, (7, 7, 16), points)
+            pygame.draw.lines(surface, (38, 37, 53), False, points[:10], 4)
+            pygame.draw.lines(surface, (75, 68, 79), False, points[10:], 2)
 
     def draw(self, surface, session, now_ms):
         layer = self.layer
@@ -62,17 +109,17 @@ class CollapseEffects:
                 dy = ((i * 11) % 25 - 13) - 18*t + 32*t*t
                 color = (168, 135, 103, round(255*(1-t)))
                 pygame.draw.circle(layer, color, (round(x+dx), round(y+dy)), max(1, round((5-i%3)*(1-t))))
+        urgent = session.escape_actions_used % 2 == 1
         for r, c in session.unstable:
-            x, y = c * size, r * size
-            color = (255, 146, 61, round(188 + 55*sin(seconds*5)))
-            pygame.draw.lines(layer, color, False, [(x+9,y+15),(x+27,y+29),(x+24,y+39),
-                                                    (x+45,y+43),(x+size-9,y+size-12)], 3)
-            pygame.draw.lines(layer, color, False, [(x+27,y+29),(x+40,y+22),(x+44,y+10)], 2)
-        route = session.escape_route
+            crack = self.cracks[urgent, (r * 3 + c) % 4]
+            crack.set_alpha(round(226 + 29 * sin(seconds * (8 if urgent else 4))))
+            layer.blit(crack, (c * size, r * size))
+        route = session.escape_trail
         if route:
             for row, col in route[1:]:
                 center = (col * size + size // 2, row * size + size // 2)
-                pygame.draw.circle(layer, (91, 231, 207, 100), center, 5, 1)
+                pygame.draw.circle(layer, (12, 49, 66, 195), center, 6)
+                pygame.draw.circle(layer, (109, 246, 211, 230), center, 4, 2)
         for row, tiles in enumerate(session.board):
             for col, tile in enumerate(tiles):
                 if tile is None or tile.kind == "rubble":

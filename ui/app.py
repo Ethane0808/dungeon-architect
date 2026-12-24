@@ -440,7 +440,7 @@ class GameApp:
         previous = self.session.current_event
         if self.session.open_trapped_cache():
             self.capture_event_feedback(previous)
-            self.message = "Chest emptied. Explore another room."
+            self.message = self.session.current_event.message
 
     def choose_encounter(self, option, *, timeout=False):
         elapsed = None
@@ -524,7 +524,7 @@ class GameApp:
         self.message = (Message("Moved to {cell}.", cell=cell_label(pos))
                         if ok else movement_message(reason))
         notice = self.session.current_event
-        if ok and notice is not None and notice is not event_before and notice.category == "guard":
+        if ok and notice is not None and notice is not event_before and (notice.category == "guard" or reason == "pit_fall"):
             self.message = notice.message
         if ok and self.is_mvp and (
             self.session.activated_altars != activated_before
@@ -786,7 +786,8 @@ class GameApp:
                     else:
                         self.message = tool_message(reason)
                     return
-                if self.session.board[cell[0]][cell[1]] is not None and cell != self.session.player_pos:
+                walk_into_pit = self.session.selected_card is None and cell in getattr(self.session, "fallen", ())
+                if (self.session.board[cell[0]][cell[1]] is not None or walk_into_pit) and cell != self.session.player_pos:
                     self.move(cell)
                     return
                 card = self.session.selected_card

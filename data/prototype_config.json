@@ -28,11 +28,11 @@
     "_comment": "[PROVISIONAL] 加權事件在抽牌時決定、進房時揭露（GAME_DESIGN §5）",
     "categories": ["supply", "danger", "neutral", "relic"],
     "weights_by_kind": {
-      "dead_end":   { "supply": 8, "danger": 2,  "neutral": 2,  "relic": 8 },
+      "dead_end":   { "supply": 8, "danger": 4,  "neutral": 2,  "relic": 26 },
       "straight":   { "supply": 2,  "danger": 3,  "neutral": 15, "relic": 0 },
-      "corner":     { "supply": 6,  "danger": 6,  "neutral": 8,  "relic": 0 },
+      "corner":     { "supply": 6,  "danger": 8,  "neutral": 6,  "relic": 0 },
       "t_junction": { "supply": 5,  "danger": 13, "neutral": 2,  "relic": 0 },
-      "cross":      { "supply": 3,  "danger": 10,  "neutral": 2,  "relic": 5 }
+      "cross":      { "supply": 3,  "danger": 12,  "neutral": 2,  "relic": 23 }
     },
     "outcomes": {
       "supply": {
@@ -47,7 +47,7 @@
         "variants": [
           { "hp_delta": -2, "weight": 1, "icon": "falling-stone", "message": "A lintel gives way above your head." },
           { "supplies_delta": -1, "weight": 3, "icon": "thorn", "message": "Thorn vines snag your pack." },
-          { "trapped_cache": 2, "weight": 3, "icon": "barbed-cache", "message": "Barbed wire binds a ration chest." }
+          { "trapped_cache": 2, "weight": 3, "icon": "mimic", "message": "The brass latch blinks. There is something alive in this chest." }
         ]
       },
       "neutral": {

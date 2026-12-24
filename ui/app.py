@@ -631,7 +631,7 @@ class GameApp:
                     self.start_tutorial()
                 elif event.key == pygame.K_u:
                     self.enter_endless()
-            elif isinstance(self.session, TutorialSession) and self.session.lesson == 5:
+            elif isinstance(self.session, TutorialSession) and self.session.lesson == 6:
                 if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
                     self.open_lobby()
                     self.enter_expedition()
@@ -713,7 +713,7 @@ class GameApp:
                     self.running = False
                 return
             if isinstance(self.session, TutorialSession):
-                if self.session.lesson == 5:
+                if self.session.lesson == 6:
                     if TUTORIAL_START_RECT.collidepoint(pos):
                         self.open_lobby()
                         self.enter_expedition()
@@ -917,7 +917,7 @@ class GameApp:
                 badge = self.renderer.small_font.render(hint, True, (255, 222, 134), (28, 24, 38))
                 target.blit(badge, badge.get_rect(topright=(cell.right - 4, cell.top + 4)))
         if (self.pointer_pos is not None and self.is_mvp and not self.help_open and not self.in_lobby
-                and not self.terminal and not (isinstance(self.session, TutorialSession) and self.session.lesson == 5)):
+                and not self.terminal and not (isinstance(self.session, TutorialSession) and self.session.lesson == 6)):
             self.renderer.tool_hover(target, self.session, self.pointer_pos)
         if self.entry_started_at is not None:
             progress = (pygame.time.get_ticks() - self.entry_started_at) / ENTRY_ANIMATION_MS

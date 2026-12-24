@@ -575,13 +575,13 @@ class GameRenderer:
     def tutorial(self, surface, session):
         if session.status == "LOST":
             return  # Keep the normal defeat message and restart controls visible.
-        if session.lesson == 5:
+        if session.lesson == 6:
             shade = pygame.Surface(WINDOW_SIZE, pygame.SRCALPHA)
             shade.fill((8, 12, 24, 190))
             surface.blit(shade, (0, 0))
             stone_frame(surface, (384, 278, 512, 290), RECESS, GOLD, cut=16)
             self.text(surface, "You're ready to build your dungeon!", (414, 324), GOLD, self.heading_font)
-            self.text(surface, "6 / 6", (820, 292), MUTED, self.small_font)
+            self.text(surface, "7 / 7", (820, 292), MUTED, self.small_font)
             self.wrapped_text(surface, session.narration, pygame.Rect(414, 364, 452, 42), TEXT)
             self.button(surface, TUTORIAL_START_RECT, "Start Adventure  [Enter]")
             self.button(surface, TUTORIAL_REPLAY_RECT, "Replay Tutorial  [T]")
@@ -591,21 +591,23 @@ class GameRenderer:
             "Rotate to connect doors, then build.",
             "Move through connected rooms.",
             "Plan anywhere. Build from nearby.",
+            "Use the chisel to open a wall.",
             "Activate both altars to unlock the core.",
         )[session.lesson]
         tip = (
             "Click card 1 / press 1.",
-            "R, then click B4.",
+            "R, press F twice, then build B4.",
             "Left / click A4: free.",
-            "G, then Enter." if session.plan_created else "1, R, then click C4.",
+            "G, then Enter." if session.plan_created else "1, R, then plan C4.",
+            "C, then click the highlighted wall.",
             "Walk right to the core.",
         )[session.lesson]
         stone_frame(surface, (20, 250, 181, 126), RECESS, GOLD)
         self.text(surface, "Learn to play", (32, 259), GOLD, self.heading_font)
-        self.text(surface, f"{session.lesson + 1} / 6", (149, 261), MUTED, self.small_font)
-        for index in range(6):
+        self.text(surface, f"{session.lesson + 1} / 7", (149, 261), MUTED, self.small_font)
+        for index in range(7):
             pygame.draw.rect(surface, GOLD if index <= session.lesson else LINE,
-                             (32 + index * 26, 281, 22, 2))
+                             (32 + index * 23, 281, 20, 2))
         self.wrapped_text(surface, instruction, pygame.Rect(32, 284, 156, 40), TEXT)
         self.wrapped_text(surface, tip, pygame.Rect(32, 324, 156, 24), MUTED)
         self.button(surface, TUTORIAL_SKIP_RECT, "Skip Tutorial")
@@ -636,7 +638,7 @@ class GameRenderer:
                 surface.blit(ghost, rect)
                 pygame.draw.line(surface, GOLD, cell_rect(session.level.start.pos).midright,
                                  cell_rect(session.BUILD).midleft, 5)
-        if session.lesson == 4:
+        if session.lesson == 5:
             for room in (*session.level.altars, session.level.core):
                 pygame.draw.rect(surface, GOLD, cell_rect(room.pos).inflate(-6, -6), 2, border_radius=8)
 

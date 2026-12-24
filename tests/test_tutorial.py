@@ -25,8 +25,11 @@ def test_tutorial_controls_complete_and_preserve_expedition(screen):
     assert not game.place((3, 2))[0]
     key(app, pygame.K_r)
     assert game.lesson == 1
+    key(app, pygame.K_f)
+    key(app, pygame.K_f)
     click(app, cell_rect((3, 1)).center)
     assert game.lesson == 2 and game.player_pos == (3, 1)
+    assert game.tool_uses["door_seal"] == 1 and not game.board[3][1].doors[2]
     assert game.current_event.category == "danger" and game.current_event.hp_delta == -1
     hp_after_trap = game.resources.hp
     key(app, pygame.K_LEFT)
@@ -44,9 +47,12 @@ def test_tutorial_controls_complete_and_preserve_expedition(screen):
     assert game.lesson == 4 and game.player_pos == (3, 2)
     assert game.current_event.category == "supply" and game.current_event.supplies_delta == 1
     assert game.guard_pos is not None and game.guard_wake_reason == "altar"
+    key(app, pygame.K_c)
+    click(app, cell_rect(game.CHISEL_TARGET).center)
+    assert game.lesson == 5 and game.tool_uses["emergency_chisel"] == 1
     for code in (pygame.K_RIGHT, pygame.K_RIGHT, pygame.K_RIGHT):
         key(app, code)
-    assert game.status == "WON" and game.lesson == 5
+    assert game.status == "WON" and game.lesson == 6
     assert game.guard_pos is not None
     app.draw(screen)
     click(app, TUTORIAL_REPLAY_RECT.center)
@@ -76,6 +82,8 @@ def test_tutorial_invalid_actions_and_rotation_recovery(screen):
     assert game.lesson == 1 and not game.preview(game.BUILD)[0]
     key(app, pygame.K_q)
     assert game.preview(game.BUILD)[0]
+    key(app, pygame.K_f)
+    key(app, pygame.K_f)
     click(app, cell_rect(game.BUILD).center)
     assert game.lesson == 2
     key(app, pygame.K_RIGHT)
@@ -86,6 +94,8 @@ def test_cancelled_tutorial_plan_can_be_created_again(screen):
     app = GameApp(TutorialSession())
     key(app, pygame.K_1)
     key(app, pygame.K_r)
+    key(app, pygame.K_f)
+    key(app, pygame.K_f)
     click(app, cell_rect(app.session.BUILD).center)
     key(app, pygame.K_LEFT)
     key(app, pygame.K_1)
@@ -107,6 +117,8 @@ def test_tutorial_event_odds_guard_hit_and_restart(screen, monkeypatch):
     assert game.config.room_types[0].event_weights == (("danger", 1),)
     key(app, pygame.K_1)
     key(app, pygame.K_r)
+    key(app, pygame.K_f)
+    key(app, pygame.K_f)
     click(app, cell_rect(game.BUILD).center)
     assert game.config.room_types[0].event_weights == (("supply", 1),)
     key(app, pygame.K_LEFT)
@@ -116,6 +128,8 @@ def test_tutorial_event_odds_guard_hit_and_restart(screen, monkeypatch):
     key(app, pygame.K_g)
     app.advance_auto_walk(app.next_nav_step_ms)
     key(app, pygame.K_RETURN)
+    key(app, pygame.K_c)
+    click(app, cell_rect(game.CHISEL_TARGET).center)
     hp = game.resources.hp
     key(app, pygame.K_LEFT)
     assert game.resources.hp == hp - 1
@@ -167,7 +181,7 @@ def test_tutorial_landmarks_use_game_art_with_tutorial_doorways(screen):
 def test_tutorial_chinese_instructions_and_hints_are_not_truncated(screen):
     app = GameApp(TutorialSession())
     app.renderer.toggle_language()
-    for lesson in range(5):
+    for lesson in range(6):
         app.session.lesson = lesson
         with patch.object(app.renderer, "text", wraps=app.renderer.text) as rendered:
             app.renderer.tutorial(screen, app.session)
@@ -195,7 +209,7 @@ def test_completion_start_adventure_uses_existing_run(screen):
     original = MvpSession(159)
     app = GameApp(original)
     app.start_tutorial()
-    app.session.lesson = 5
+    app.session.lesson = 6
     app.session.status = "WON"
     click(app, TUTORIAL_START_RECT.center)
     assert app.session is original and not app.in_lobby

@@ -86,9 +86,17 @@ class MvpSession(BuildSession):
     def encounter(self):
         row, col = self.player_pos
         tile = self.board[row][col]
-        if tile and tile.special_state == "awaiting_choice" and self.status == GameStatus.PLAYING:
+        if tile and self.status == GameStatus.PLAYING and (
+            tile.special_state == "awaiting_choice" or
+            (tile.event_icon == "casino" and tile.special_state in ("casino_offer", "casino_paid"))
+        ):
             return "bell" if tile.kind == "bell" else tile.event_icon
         return None
+
+    @property
+    def can_wager(self):
+        r = self.resources
+        return r.supplies > r.supplies_min and (r.supplies_max is None or r.supplies < r.supplies_max)
 
     def choose_encounter(self, option, *, block_elapsed_ms=None):
         kind = self.encounter
@@ -96,6 +104,7 @@ class MvpSession(BuildSession):
             return False
         row, col = self.player_pos
         resources = self.resources
+        next_state = None
         if kind == "bell":
             if option != 0:
                 return False
@@ -114,17 +123,32 @@ class MvpSession(BuildSession):
             else:
                 updated, message = resources.apply(hp_delta=-1), "Missed block. The creature hits you for 1 HP."
         elif kind == "casino":
-            if option == 0:
-                updated = resources.apply(hp_delta=1)
-                message = "Hearts. The dealer pours you a healing tonic."
+            phase = self.board[row][col].special_state
+            if phase == "casino_offer":
+                if option == 1:
+                    updated, message = resources, "You leave the table."
+                elif not self.can_wager:
+                    return False
+                else:
+                    updated = resources.apply(supplies_delta=-1)
+                    next_state, message = "casino_paid", "Stake placed. Pick a card."
             else:
-                updated = resources.apply(supplies_delta=1)
-                message = "Diamonds. The dealer hands you a travel ration."
+                paid = phase == "casino_paid"
+                round_number = 2 if paid else 1
+                winner = Random(f"casino:{self.seed}:{self.player_pos}:{round_number}").randrange(2)
+                won = option == winner
+                payout = (2 if paid else 1) if won else 0
+                updated = resources.apply(supplies_delta=payout)
+                card = "Left card" if winner == 0 else "Right card"
+                message = Message("{card} wins. You gain {gain}." if won else "{card} wins. No payout.",
+                                  card=card, gain=updated.supplies - resources.supplies)
+                if not paid:
+                    next_state = "casino_offer"
         else:
             return False
         notice = EventNotification(self.player_pos, kind, message, updated.hp - resources.hp,
                                    updated.supplies - resources.supplies)
-        self.board[row][col] = replace(self.board[row][col], special_state=None, event_resolved=True,
+        self.board[row][col] = replace(self.board[row][col], special_state=next_state, event_resolved=True,
                                        event_outcome={"hp": notice.hp_delta, "supplies": notice.supplies_delta})
         self.resources = updated
         self.current_event = notice

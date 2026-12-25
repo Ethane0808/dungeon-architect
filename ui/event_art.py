@@ -4,6 +4,7 @@ import pygame
 from math import cos, sin, tau
 from functools import lru_cache
 from random import Random
+from pathlib import Path
 
 
 TRAVELER_FRAME_MS = 60
@@ -412,10 +413,11 @@ def event_sprites(objects):
     pygame.draw.lines(herb, "#478069", False, [(7, 22), (12, 15), (15, 10), (19, 6)], 2)
     pygame.draw.line(herb, "#ebcf87", (7, 16), (13, 20), 2)
 
-    gem = canvas("relic")
-    pygame.draw.polygon(gem, "#866bc1", [(12, 1), (20, 9), (16, 18), (11, 22), (4, 12), (5, 7)])
-    pygame.draw.polygon(gem, "#d3b6ff", [(12, 2), (14, 8), (9, 14), (6, 8)])
-    pygame.draw.line(gem, "#514079", (14, 9), (11, 21), 2)
+    atlas = pygame.image.load(Path(__file__).resolve().parents[1] / "assets" / "objects" / "special-events.png")
+    cell = atlas.get_width() // 2
+    for index, kind in enumerate(("relic", "monster", "fog", "casino")):
+        region = atlas.subsurface((index % 2 * cell, index // 2 * cell, cell, cell))
+        sprites[kind] = region.subsurface(region.get_bounding_rect(min_alpha=12))
 
     bell = canvas("bell")
     pygame.draw.circle(bell, "#e6b660", (12, 4), 3, 2)
@@ -424,31 +426,6 @@ def event_sprites(objects):
     pygame.draw.polygon(bell, "#edb85e", [(5,16),(8,13),(8,9),(11,7),(14,7),(16,11),(17,16)])
     pygame.draw.line(bell, "#fff0b5", (10,8), (8,13), 2)
     pygame.draw.line(bell, "#ffd88b", (3,18), (20,18), 2)
-
-    fog = canvas("fog")
-    for x, y, radius in ((6,12,4),(11,9,6),(17,12,5)):
-        pygame.draw.circle(fog, "#718da6", (x,y), radius)
-    pygame.draw.arc(fog, "#dbedf5", (6,3,12,12), .4, 2.9, 2)
-    for x, y, w in ((2,15,16),(7,18,15),(3,21,10)):
-        pygame.draw.line(fog, "#c1d9dd", (x,y), (x+w,y), 2)
-
-    beast = canvas("monster")
-    pygame.draw.polygon(beast, "#ad6470", [(1,2),(8,7),(15,7),(22,2),(20,16),(12,22),(4,17)])
-    for x in (4, 15):
-        pygame.draw.polygon(beast, "#ffe4ad", [(x,12),(x+5,13),(x+3,15)])
-    pygame.draw.polygon(beast, "#472e45", [(8,17),(16,17),(12,21)])
-    pygame.draw.line(beast, "#e5a19b", (3,5), (6,10), 2)
-    pygame.draw.polygon(beast, "#73495c", [(20, 6), (17, 10), (13, 11), (14, 16), (19, 15)])
-    pygame.draw.line(beast, "#ffe4ad", (15, 13), (18, 12))
-    for x in (8, 15):
-        pygame.draw.line(beast, "#dec6aa", (x, 17), (x, 19))
-
-    table = canvas("casino")
-    pygame.draw.ellipse(table, "#b38b52", (0,9,24,14))
-    pygame.draw.ellipse(table, "#23685d", (1,8,22,12))
-    pygame.draw.rect(table, "#bfa9ce", (4,3,10,14), border_radius=2)
-    pygame.draw.rect(table, "#fff0d3", (10,6,10,14), border_radius=2)
-    pygame.draw.polygon(table, "#ad475c", [(15,8),(18,12),(15,16),(12,12)])
 
     well = canvas("spring")
     pygame.draw.ellipse(well, "#505362", (1,8,22,14))
@@ -472,5 +449,5 @@ def event_sprites(objects):
 
 def fit_sprites(sprites, size):
     frame = pygame.Rect(0, 0, size, size)
-    return {name: pygame.transform.scale(sprite, sprite.get_rect().fit(frame).size)
-            for name, sprite in sprites.items()}
+    return {name: (pygame.transform.smoothscale if max(sprite.get_size()) > size else pygame.transform.scale)(
+        sprite, sprite.get_rect().fit(frame).size) for name, sprite in sprites.items()}

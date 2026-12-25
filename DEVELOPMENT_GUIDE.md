@@ -1,4 +1,4 @@
-python main.py --seed 42# 開發指南
+# 開發指南
 
 ## 環境設定
 

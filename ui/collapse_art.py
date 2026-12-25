@@ -48,6 +48,8 @@ class CollapseEffects:
                 self.cracks[urgent, turn] = pygame.transform.rotate(crack, turn * 90)
         self.last_wave = None
         self.falling_since = {}
+        self.settled_pits = {}
+        self._pit_floor = None
         rng = Random("treasure-collapse-art")
         self.dust = tuple((rng.randrange(self.board.width), rng.randrange(self.board.height),
                            rng.uniform(13, 36), rng.uniform(0, 6.3)) for _ in range(40))
@@ -68,6 +70,23 @@ class CollapseEffects:
         dest = source.move(self.board.topleft)
         began = self.falling_since.get(pos)
         t = 1 if began is None else min(1, max(0, (now_ms - began) / 380))
+        if t == 1:
+            if self._pit_floor is not floor:
+                self.settled_pits.clear()
+                self._pit_floor = floor
+            cached = self.settled_pits.get(pos)
+            if cached is not None:
+                surface.blit(cached, dest)
+                return
+            pit = pygame.Surface((size, size))
+            self._render_sunken_pit(pit, floor, r, c, source, pygame.Rect(0, 0, size, size), 1)
+            self.settled_pits[pos] = pit
+            surface.blit(pit, dest)
+            return
+        self._render_sunken_pit(surface, floor, r, c, source, dest, t)
+
+    def _render_sunken_pit(self, surface, floor, r, c, source, dest, t):
+        size = self.cell_size
         # Drop sections of the actual paving at different depths. Adjacent pits
         # share the board's texture coordinates rather than repeating a stamp.
         surface.fill((10, 12, 16), dest)

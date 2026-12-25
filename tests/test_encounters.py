@@ -66,30 +66,35 @@ def test_ring_on_revisit_and_carry_limit_across_floors(screen):
     assert run.advance() and run.session.resources == game.resources
 
 
-@pytest.mark.parametrize(("option", "hp", "supplies"), [(0, 2, 0), (1, 1, 1)])
-def test_casino_welcome_card_once_with_no_entry_cost(screen, option, hp, supplies):
-    game = at_room("casino", hp=1, supplies=0)
+@pytest.mark.parametrize("free,paid", [(0, 0), (0, 1), (1, 0), (1, 1)])
+def test_two_casino_rounds_with_keyboard_and_mouse(screen, free, paid):
+    game = at_room("casino", hp=2, supplies=2)
     app = GameApp(game)
     app.draw(screen)
-    if option == 0:
-        key(app, pygame.K_j)
-    else:
-        click(app, choice_rects(game.player_pos)[1].center)
-    assert (game.resources.hp, game.resources.supplies) == (hp, supplies)
-    assert game.current_event.category == "casino"
-    assert not game.choose_encounter(option)
-    key(app, pygame.K_LEFT)
-    key(app, pygame.K_RIGHT)
-    assert game.encounter is None
-    assert (game.resources.hp, game.resources.supplies) == (hp, supplies)
+    rng = game.rng.getstate()
+    key(app, (pygame.K_j, pygame.K_k)[free])
+    after_free = 2 + int(free == 0)
+    assert game.resources.supplies == after_free and game.encounter == "casino"
+    app.draw(screen)
+    click(app, choice_rects(game.player_pos)[0].center)
+    assert game.resources.supplies == after_free - 1
+    app.draw(screen)
+    click(app, choice_rects(game.player_pos)[paid].center)
+    assert game.resources.supplies == after_free - 1 + 2 * int(paid == 0)
+    assert game.resources.hp == 2 and game.encounter is None
+    assert game.rng.getstate() == rng
+    assert game.move((3, 0))[0] and game.move((3, 1))[0]
+    assert not game.choose_encounter(0)
 
 
-@pytest.mark.parametrize("option", [0, 1])
-def test_casino_gift_at_capacity_reports_zero_actual_gain(option):
-    game = at_room("casino", hp=5, hp_max=5, supplies=5, supplies_max=5)
-    assert game.choose_encounter(option)
-    assert (game.current_event.hp_delta, game.current_event.supplies_delta) == (0, 0)
-    assert game.encounter is None
+@pytest.mark.parametrize("supplies,free", [(0, 1), (5, 0)])
+def test_casino_unaffordable_or_full_can_leave(supplies, free):
+    game = at_room("casino", supplies=supplies)
+    assert game.choose_encounter(free)
+    assert game.current_event.supplies_delta == 0
+    assert not game.choose_encounter(0)
+    assert game.choose_encounter(1) and game.encounter is None
+    assert game.resources.supplies == supplies
 
 
 def test_monster_options_and_refused_payment(screen):
@@ -154,7 +159,8 @@ def test_board_popup_close_preserves_encounter_and_room_controls(screen):
     click(app, event_close_rect(game.player_pos).center)
     assert not app.show_event_panel and game.encounter == "casino"
     key(app, pygame.K_j)
-    assert app.show_event_panel and game.resources.hp == 3
+    assert app.show_event_panel and game.resources.hp == 2
+    key(app, pygame.K_k)  # Leave after the free draw.
     key(app, pygame.K_LEFT)
     key(app, pygame.K_RIGHT)
     assert not app.show_event_panel

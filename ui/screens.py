@@ -6,6 +6,8 @@ from pathlib import Path
 import pygame
 
 from engine.game import BuildSession
+from engine.records import GameRecords
+from engine.endless import floor_settings
 from engine.encounters import BLOCK_START_MS, BLOCK_END_MS, PERFECT_START_MS, PERFECT_END_MS, ROOM_NAMES as ENCOUNTERS
 from engine.tutorial import TutorialSession
 from engine.messages import Message
@@ -52,6 +54,9 @@ LANGUAGE_RECT = pygame.Rect(800, 24, 78, 40)
 MUSIC_RECT = pygame.Rect(1004, 714, 116, 24)
 SFX_RECT = pygame.Rect(1132, 714, 116, 24)
 ENTER_RECT = pygame.Rect(704, 372, 294, 54)
+SEED_INPUT_RECT = pygame.Rect(704, 330, 152, 30)
+SEED_RANDOM_RECT = pygame.Rect(862, 330, 76, 30)
+SEED_DEMO_RECT = pygame.Rect(944, 330, 54, 30)
 GUIDE_RECT = pygame.Rect(704, 442, 294, 42)
 EXIT_RECT = pygame.Rect(704, 496, 294, 42)
 TUTORIAL_RECT = pygame.Rect(704, 550, 294, 42)
@@ -81,6 +86,12 @@ GUIDE_PAGES = (
         ("CHISEL", "Press C and click an adjacent room or empty cell to open a doorway. Cost: 2 supplies."),
         ("CLOSE A LOOP", "Join two exits that already have a route between them. Build a connecting room or chisel a shortcut to close the loop."),
         ("LOOP REWARD", "Each new independent loop gives 1 supply after the room event or tool cost, up to your pack limit. Walking the loop again earns nothing."),
+    )),
+    ("Special Events and Escape", (
+        ("BELL & WELL", "Wells heal 1 HP once. On endless floors, an ancient bell increases max HP by 1 when rung with J."),
+        ("MIST ROOM", "After the guard acts, special rooms may hide cells beyond 2 steps. Build 4 more rooms to clear the mist."),
+        ("DEN GUARDIAN", "Spend 1 supply with J to lure, or press K and hit SPACE in the green zone to block (gold counters for +2)."),
+        ("CASINO & EXIT", "Casino gives a free draw then an optional 1-supply bet. Claim treasure, patch pits with Card 1, and exit."),
     )),
 )
 
@@ -269,6 +280,9 @@ class GameRenderer:
         room_dir = Path(__file__).resolve().parents[1] / "assets" / "rooms"
         pavement = pygame.image.load(room_dir.parent / "board" / "ruin-pavement.png")
         self.entry_shade = pygame.Surface((WINDOW_SIZE[0] // 4, WINDOW_SIZE[1] // 4), pygame.SRCALPHA)
+        self.modal_shade = pygame.Surface(WINDOW_SIZE, pygame.SRCALPHA)
+        self.card_dim = pygame.Surface(CARD_RECTS[0].size, pygame.SRCALPHA)
+        self.card_dim.fill((7, 9, 18, 138))
         self.end_animation = EndAnimation(WINDOW_SIZE)
         self.collapse_effects = CollapseEffects(BOARD_RECT, CELL_SIZE)
         self.board_floor = dress_floor(pygame.transform.smoothscale(pavement, BOARD_RECT.size), CELL_SIZE)
@@ -327,7 +341,8 @@ class GameRenderer:
         pygame.draw.rect(pouch, "#fff1d5", (7, 13, 10, 3))
         self.tool_icons = fit_sprites({"medkit": pouch, "door_seal": self.objects["seal"],
                                       "emergency_chisel": sprites["construction"]}, 31)
-        self.encounter_art = fit_sprites({kind: sprites[kind] for kind in (*ENCOUNTERS, "spring")}, 34)
+        self.encounter_art = fit_sprites({kind: sprites[kind] for kind in (*ENCOUNTERS, "spring", "relic")}, 34)
+        self.event_portraits = fit_sprites({kind: sprites[kind] for kind in ("casino", "monster", "fog", "relic")}, 58)
         self.spent_encounters = {kind: pygame.transform.grayscale(sprite)
                                  for kind, sprite in self.encounter_art.items()}
         for sprite in self.spent_encounters.values():
@@ -554,16 +569,26 @@ class GameRenderer:
             pygame.draw.circle(shade, color, center, round(radius + feather * (1 - t)))
         surface.blit(pygame.transform.smoothscale(shade, surface.get_size()), (0, 0))
 
-    def lobby(self, surface, seed, started, terminal, *, show_endless=False, resume_endless=False, treasure_mode=False):
+    def lobby(self, surface, seed, started, terminal, *, show_endless=False, resume_endless=False,
+              treasure_mode=False, seed_editing=False, seed_draft="", records: GameRecords | None = None):
         surface.blit(self.lobby_backdrop, (0, 0))
         self.lobby_effects.draw(surface, pygame.time.get_ticks())
         self.draw_title(surface)
         self.text(surface, "Expedition Hall", (704, 205), TEXT, self.title_font)
         self.wrapped_text(surface, "Unseal the vault, recover treasure and return to the entrance." if treasure_mode
                           else "Activate the altars and enter the sealed core.",
-                          pygame.Rect(704, 269, 310, 60), MUTED)
-        self.text(surface, self.fit_text(Message("Seed {seed}", seed=seed), ENTER_RECT.width),
-                  (ENTER_RECT.x, 336), PURPLE)
+                          pygame.Rect(704, 269, 310, 56), MUTED)
+        stone_frame(surface, SEED_INPUT_RECT, PANEL if seed_editing else RECESS, GOLD if seed_editing else LINE, cut=4)
+        if seed_editing:
+            seed_text = Message("Seed: {draft}_", draft=seed_draft)
+            seed_color = GOLD
+        else:
+            seed_text = Message("Seed {seed}", seed=seed)
+            seed_color = PURPLE
+        self.text(surface, self.fit_text(seed_text, SEED_INPUT_RECT.width - 14),
+                  (SEED_INPUT_RECT.x + 8, SEED_INPUT_RECT.y + 6), seed_color)
+        self.button(surface, SEED_RANDOM_RECT, "New [S]")
+        self.button(surface, SEED_DEMO_RECT, "159")
         action = "New expedition" if terminal else "Resume expedition" if started else "Enter the ruins"
         self.button(surface, ENTER_RECT, Message("{action}   [Enter]", action=action))
         self.button(surface, GUIDE_RECT, "Field guide   [H]")
@@ -571,76 +596,109 @@ class GameRenderer:
         self.button(surface, TUTORIAL_RECT, "Learn to play [T]")
         if show_endless:
             self.button(surface, ENDLESS_RECT, "Resume endless [U]" if resume_endless else "Endless mode [U]")
+        if records and (records.expeditions_won or records.endless_best_floor or records.tutorial_completed):
+            parts = []
+            if records.expeditions_won:
+                parts.append(self.t(Message("Wins: {wins}", wins=records.expeditions_won)))
+            if records.best_escape_left is not None:
+                parts.append(self.t(Message("Best escape: {left} left", left=records.best_escape_left)))
+            if records.endless_best_floor:
+                parts.append(self.t(Message("Endless best: F{floor}", floor=records.endless_best_floor)))
+            if parts:
+                summary = "  |  ".join(parts)
+                self.text(surface, self.fit_text(summary, 444, self.small_font), (168, 632), MUTED, self.small_font)
 
-    def tutorial(self, surface, session):
+    def tutorial(self, surface, session, *, seal_direction=None):
         if session.status == "LOST":
             return  # Keep the normal defeat message and restart controls visible.
-        if session.lesson == 6:
-            shade = pygame.Surface(WINDOW_SIZE, pygame.SRCALPHA)
-            shade.fill((8, 12, 24, 190))
-            surface.blit(shade, (0, 0))
-            stone_frame(surface, (384, 278, 512, 290), RECESS, GOLD, cut=16)
-            self.text(surface, "You're ready to build your dungeon!", (414, 324), GOLD, self.heading_font)
-            self.text(surface, "7 / 7", (820, 292), MUTED, self.small_font)
-            self.wrapped_text(surface, session.narration, pygame.Rect(414, 364, 452, 42), TEXT)
+        if session.completed:
+            self.modal_shade.fill((8, 12, 24, 190))
+            surface.blit(self.modal_shade, (0, 0))
+            stone_frame(surface, (368, 258, 544, 304), RECESS, GOLD, cut=16)
+            self.text(surface, "You're ready to build your dungeon!", (402, 294), GOLD, self.heading_font)
+            self.text(surface, "5 / 5", (838, 278), MUTED, self.small_font)
+            self.wrapped_text(surface, session.narration, pygame.Rect(402, 330, 476, 38), TEXT)
+            self.wrapped_text(
+                surface,
+                "Also in real runs: [C] Chisel, [M] Medkit, [G] Plan, and [H] Guide.",
+                pygame.Rect(402, 370, 476, 38),
+                MUTED,
+            )
             self.button(surface, TUTORIAL_START_RECT, "Start Adventure  [Enter]")
             self.button(surface, TUTORIAL_REPLAY_RECT, "Replay Tutorial  [T]")
             return
         instruction = (
-            "Choose a room card.",
-            "Rotate to connect doors, then build.",
-            "Move through connected rooms.",
-            "Plan anywhere. Build from nearby.",
-            "Use the chisel to open a wall.",
-            "Activate both altars to unlock the core.",
+            "Build your first room.",
+            "Seal a stray door, then build.",
+            "Light altars & take the treasure.",
+            "Patch the collapsed gap.",
+            "Escape to EXIT A4.",
         )[session.lesson]
-        tip = (
-            "Click card 1 / press 1.",
-            "R, press F twice, then build B4.",
-            "Left / click A4: free.",
-            "G, then Enter." if session.plan_created else "1, R, then plan C4.",
-            "C, then click the highlighted wall.",
-            "Walk right to the core.",
-        )[session.lesson]
+        if session.lesson == 0:
+            tip = "1 → R → click B4."
+        elif session.lesson == 1:
+            tip = "1 → R → F → click C4."
+        elif session.lesson == 2:
+            tip = "Walk right (→ / D)."
+        elif session.lesson == 3:
+            tip = "1 → click pit B4." if session.player_pos == session.gap_entry else "Walk left to C4."
+        else:
+            tip = "Walk left (← / A)."
         stone_frame(surface, (20, 250, 181, 126), RECESS, GOLD)
         self.text(surface, "Learn to play", (32, 259), GOLD, self.heading_font)
-        self.text(surface, f"{session.lesson + 1} / 7", (149, 261), MUTED, self.small_font)
-        for index in range(7):
+        self.text(surface, f"{session.lesson + 1} / 5", (150, 262), MUTED, self.small_font)
+        for index in range(5):
             pygame.draw.rect(surface, GOLD if index <= session.lesson else LINE,
-                             (32 + index * 23, 281, 20, 2))
-        self.wrapped_text(surface, instruction, pygame.Rect(32, 284, 156, 40), TEXT)
-        self.wrapped_text(surface, tip, pygame.Rect(32, 324, 156, 24), MUTED)
+                             (32 + index * 32, 283, 28, 3))
+        self.wrapped_text(surface, instruction, pygame.Rect(32, 291, 156, 34), TEXT)
+        self.wrapped_text(surface, tip, pygame.Rect(32, 325, 156, 20), MUTED)
         self.button(surface, TUTORIAL_SKIP_RECT, "Skip Tutorial")
-        player = cell_rect(session.player_pos)
-        narration = pygame.Rect(player.centerx - 180, player.top - 112, 360, 102)
-        narration.clamp_ip(BOARD_RECT.inflate(-12, -12))
-        stone_frame(surface, narration, RECESS, GOLD)
-        self.wrapped_text(surface, session.narration, narration.inflate(-20, -16), TEXT)
-        pygame.draw.line(surface, GOLD, narration.midbottom, player.midtop, 2)
-        dim = pygame.Surface(CARD_RECTS[0].size, pygame.SRCALPHA)
-        dim.fill((7, 9, 18, 130))
-        for index in ((1, 2) if session.lesson in (0, 1, 3) else (0, 1, 2)):
-            surface.blit(dim, CARD_RECTS[index])
-        focus = CARD_RECTS[0] if session.lesson == 0 else ROTATE_RECT if session.lesson == 1 and (
-            session.selected_card is None or not session.selected_card.doors[3]
-        ) else cell_rect(session.lesson_target) if session.lesson_target is not None else None
+
+        # Keep the board corridor completely unobstructed by placing the concise cue in row 1.
+        banner = pygame.Rect(BOARD_RECT.x + 14, BOARD_RECT.y + 12, BOARD_RECT.width - 28, 54)
+        stone_frame(surface, banner, RECESS, GOLD)
+        pygame.draw.rect(surface, GOLD, (banner.x, banner.y, 4, banner.height))
+        self.wrapped_text(surface, session.narration, pygame.Rect(banner.x + 16, banner.y + 15, banner.width - 30, 32), TEXT)
+
+        needs_card = session.lesson in (0, 1) or (session.lesson == 3 and session.player_pos == session.gap_entry)
+        for index in ((1, 2) if needs_card else (0, 1, 2)):
+            surface.blit(self.card_dim, CARD_RECTS[index])
+
+        focus = None
+        card = session.selected_card
+        if session.lesson == 0:
+            if card is None:
+                focus = CARD_RECTS[0]
+            elif not card.doors[3]:
+                focus = ROTATE_RECT
+            else:
+                focus = cell_rect(session.BUILD)
+        elif session.lesson == 1:
+            if card is None:
+                focus = CARD_RECTS[0]
+            elif not (card.doors[1] and card.doors[3]):
+                focus = ROTATE_RECT
+            elif seal_direction not in (0, 2) or not session.preview_with_seal(session.SEAL_BUILD, seal_direction)[0]:
+                focus = SEAL_RECT
+            else:
+                focus = cell_rect(session.SEAL_BUILD)
+        elif session.lesson == 3 and session.player_pos == session.gap_entry:
+            focus = CARD_RECTS[0] if card is None else cell_rect(session.gap_pos)
+        elif session.lesson_target is not None:
+            focus = cell_rect(session.lesson_target)
+
         if focus is not None:
             pulse = 3 + pygame.time.get_ticks() // 220 % 3
             pygame.draw.rect(surface, GOLD, focus.inflate(-4, -4), pulse, border_radius=7)
             pygame.draw.circle(surface, GOLD, (focus.centerx, focus.top - 7), 5 + pulse // 2)
-        if session.lesson == 1 and session.selected_card is not None:
-            preview = session.geometry_preview(session.BUILD)
-            if preview[0]:
-                rect = cell_rect(session.BUILD).inflate(-8, -8)
-                ghost = pygame.Surface(rect.size, pygame.SRCALPHA)
-                self.tile_art(ghost, ghost.get_rect(), session.selected_card.doors, TEAL)
-                ghost.set_alpha(130)
-                surface.blit(ghost, rect)
-                pygame.draw.line(surface, GOLD, cell_rect(session.level.start.pos).midright,
-                                 cell_rect(session.BUILD).midleft, 5)
-        if session.lesson == 5:
-            for room in (*session.level.altars, session.level.core):
-                pygame.draw.rect(surface, GOLD, cell_rect(room.pos).inflate(-6, -6), 2, border_radius=8)
+        if session.lesson == 0 and card is not None and session.preview(session.BUILD)[0]:
+            rect = cell_rect(session.BUILD).inflate(-8, -8)
+            ghost = pygame.Surface(rect.size, pygame.SRCALPHA)
+            self.tile_art(ghost, ghost.get_rect(), card.doors, TEAL)
+            ghost.set_alpha(130)
+            surface.blit(ghost, rect)
+            pygame.draw.line(surface, GOLD, cell_rect(session.level.start.pos).midright,
+                             cell_rect(session.BUILD).midleft, 5)
 
     def context_tip(self, surface, message):
         panel = pygame.Rect(986, 574, 262, 66)
@@ -926,8 +984,14 @@ class GameRenderer:
         kind, pos = session.encounter, session.player_pos
         panel = event_panel_rect(pos)
         stone_frame(surface, panel, RECESS, EVENT_COLORS[kind])
-        surface.blit(self.event_badges[kind], (panel.x + 10, panel.y + 9))
-        self.text(surface, ENCOUNTERS[kind], (panel.x + 36, panel.y + 7), GOLD)
+        portrait = self.event_portraits.get(kind) if elapsed is None else None
+        if portrait is not None:
+            well = pygame.Rect(panel.x + 10, panel.y + 9, 64, 64)
+            stone_frame(surface, well, PANEL, EVENT_COLORS[kind])
+            surface.blit(portrait, portrait.get_rect(center=well.center))
+        else:
+            surface.blit(self.event_badges[kind], (panel.x + 10, panel.y + 9))
+        self.text(surface, ENCOUNTERS[kind], (panel.x + (84 if portrait else 36), panel.y + 7), GOLD)
         self.button(surface, event_close_rect(pos), "Close")
         if kind == "monster":
             if elapsed is None:
@@ -956,14 +1020,26 @@ class GameRenderer:
                 surface.blit(label, label.get_rect(center=keycap.center))
                 return
         elif kind == "casino":
-            description = "The dealer lays out two welcome cards. Turn one over for a gift."
-            labels = ("[J] Hearts: +1 HP", "[K] Diamonds: +1 supply")
+            phase = session.board[pos[0]][pos[1]].special_state
+            labels = ("[J] Left card", "[K] Right card")
+            if phase == "casino_offer":
+                description = Message("{result} Bet 1 to win 2, or leave.", result=session.current_event.message)
+                if not session.can_wager:
+                    description = Message("{result} Need 1 supply and pack space.", result=session.current_event.message)
+                labels = ("[J] Bet 1 supply", "[K] Leave")
+            elif phase == "casino_paid":
+                description = "Final draw: 1 supply staked. Win 2 or lose the stake."
+            else:
+                description = "Free draw: one of two cards wins 1 supply."
         else:
             description = "Ring the bell to gain 1 maximum HP."
             labels = ("[J] Ring: +1 max HP",)
-        self.wrapped_text(surface, description, pygame.Rect(panel.x+12, panel.y+32, panel.width-24, 39))
+        inset = 84 if portrait else 12
+        self.wrapped_text(surface, description, pygame.Rect(panel.x+inset, panel.y+32, panel.width-inset-10, 48))
         for i, label in enumerate(labels):
             enabled = kind != "monster" or elapsed is not None or i or session.resources.supplies > session.resources.supplies_min
+            if kind == "casino" and phase == "casino_offer" and i == 0:
+                enabled = session.can_wager
             self.button(surface, choice_rects(pos)[i], label, enabled)
 
     def event_toast(self, surface, notification, age_ms):
@@ -1003,21 +1079,21 @@ class GameRenderer:
 
         category = "SPECIAL EVENT" if notification.category == "relic" else notification.category.replace("_", " ").upper()
         kind = notification.icon or notification.category
-        badge = self.encounter_art.get(kind) if not compact else None
+        badge = self.event_portraits.get(kind, self.encounter_art.get(kind)) if not compact else None
         badge = badge if badge is not None else self.event_badges.get(kind)
         inset = 18
         if badge is not None:
             if not compact and kind in self.encounter_art:
-                stone_frame(toast, (10, 11, 44, 46), RECESS, color)
-                toast.blit(badge, badge.get_rect(center=(32, 34)))
-                inset = 62
+                stone_frame(toast, (10, 10, 64, 64), RECESS, color)
+                toast.blit(badge, badge.get_rect(center=(42, 42)))
+                inset = 84
             else:
                 toast.blit(badge, badge.get_rect(center=(26, 17)))
                 inset = 42
         self.text(toast, "Last event" if compact else category, (inset, 11), color, self.small_font)
         if compact:
             self.text(toast, cell_label(notification.pos), (138, 11), MUTED, self.small_font)
-        body_x = inset if inset == 62 else 14
+        body_x = inset if inset == 84 else 14
         self.wrapped_text(toast, notification.message,
                           pygame.Rect(body_x, 36, rect.width - body_x - 14, 85 if compact else 57), TEXT)
         left = 18
@@ -1044,9 +1120,8 @@ class GameRenderer:
             self.button(surface, event_close_rect(notification.pos), "Close")
 
     def help_overlay(self, surface, page=0, endless=None):
-        shade = pygame.Surface(WINDOW_SIZE, pygame.SRCALPHA)
-        shade.fill((4, 9, 18, 220))
-        surface.blit(shade, (0, 0))
+        self.modal_shade.fill((4, 9, 18, 220))
+        surface.blit(self.modal_shade, (0, 0))
         panel = pygame.Rect(220, 78, 840, 584)
         stone_frame(surface, panel, RECESS, PURPLE, cut=16)
         title, sections = GUIDE_PAGES[page]
@@ -1088,7 +1163,7 @@ class GameRenderer:
         elif page == 1:
             self.wrapped_text(surface, "Vine spires block building and travel. Connect a path to a blue well and walk in to heal 1 HP once. At full health the well still runs dry.",
                               pygame.Rect(264, 548, 730, 50), MUTED)
-        else:
+        elif page == 2:
             corners = [(282, 541), (326, 541), (326, 581), (282, 581)]
             pygame.draw.lines(surface, STEEL, False, corners, 3)
             pygame.draw.line(surface, GOLD, corners[-1], corners[0], 3)
@@ -1098,6 +1173,14 @@ class GameRenderer:
                 pygame.draw.rect(surface, STEEL, node, 1)
             self.wrapped_text(surface, "Close the gold side of this U. Seed 42: build A3 (card 1, R), walk back to A4, build B4 (card 2, Q), then B3 (card 1, R twice).",
                               pygame.Rect(359, 541, 650, 54), MUTED)
+        else:
+            for index, (key, label) in enumerate((("bell", "Ancient bell"), ("fog", "Mist chamber"),
+                                                  ("monster", "Den guardian"), ("casino", "Underground casino"))):
+                x = 271 + index * 189
+                surface.blit(self.event_badges[key], (x - 9, 536))
+                self.text(surface, label, (x + 14, 538), MUTED, self.small_font)
+            self.wrapped_text(surface, "Endless floors scale danger odds and guard speed. Press F2 anytime to switch languages or click Seed in the hall.",
+                              pygame.Rect(264, 562, 750, 48), MUTED)
         self.button(surface, GUIDE_PREV_RECT, "<  Previous", page > 0)
         self.button(surface, GUIDE_NEXT_RECT, "Next  >", page + 1 < len(GUIDE_PAGES))
         self.text(surface, "Left / Right to turn pages", (560, 623), MUTED, self.small_font)
@@ -1136,7 +1219,8 @@ class GameRenderer:
              seal_direction: int | None = None, chisel_mode: bool = False,
              help_open: bool = False, help_page: int = 0, event_feedback=None, feedback_age: int = 0,
              pending_plan=None, auto_walking: bool = False, nav_pause_reason: str | None = None,
-             endless=None, end_elapsed_ms: int = 0, interaction_open=False):
+             endless=None, end_elapsed_ms: int = 0, interaction_open=False,
+             new_best_record: bool = False):
         mvp = hasattr(session, "level")
         treasure_mode = getattr(session, "treasure_mode", False)
         escaping = getattr(session, "treasure_taken", False)
@@ -1582,12 +1666,19 @@ class GameRenderer:
         sealed = mvp and session.blocked and session.exits_sealed(session.board, session.player_pos)
         blocked_hint = ("All exits are sealed. Press N to restart." if sealed else
                         "No room shape fits your open exits. You can still walk through built rooms or restart.")
+        tutorial_walk = isinstance(session, TutorialSession) and not session.draw_result.cards
         if session.blocked and not session.draw_result.cards:
             rect = pygame.Rect(806, 112, 442, 456)
-            stone_frame(surface, rect, RECESS, RED, cut=10)
-            self.text(surface, "No normal placement", (830, 270), RED, self.heading_font)
-            self.wrapped_text(surface, blocked_hint,
-                              pygame.Rect(830, 312, 390, 60), MUTED)
+            if tutorial_walk:
+                stone_frame(surface, rect, RECESS, LINE, cut=10)
+                self.text(surface, "Follow the highlighted room", (830, 270), GOLD, self.heading_font)
+                self.wrapped_text(surface, "No card is needed on this step.",
+                                  pygame.Rect(830, 312, 390, 60), MUTED)
+            else:
+                stone_frame(surface, rect, RECESS, RED, cut=10)
+                self.text(surface, "No normal placement", (830, 270), RED, self.heading_font)
+                self.wrapped_text(surface, blocked_hint,
+                                  pygame.Rect(830, 312, 390, 60), MUTED)
 
         self.button(surface, ROTATE_RECT, "Rotate  [R]", session.selected_card is not None and not terminal)
         if mvp:
@@ -1631,9 +1722,9 @@ class GameRenderer:
                     feedback = Message("Well {cell} heals 1 HP", cell=cell_label(hovered_pos))
                 else:
                     feedback = "Healing well. Connect a path and enter to recover 1 HP once."
-        if sealed and not chisel_mode:
+        if sealed and not chisel_mode and not tutorial_walk:
             feedback = blocked_hint
-        elif session.blocked and hovered_pos is None and not chisel_mode:
+        elif session.blocked and hovered_pos is None and not chisel_mode and not tutorial_walk:
             feedback = ("No normal room fits. You can walk, use a tool or restart." if mvp
                         else placement_message("no_normal_placement"))
         if session.hp_depleted and not mvp:
@@ -1647,17 +1738,16 @@ class GameRenderer:
             portal_hint = "Portal sealed: build around it to reach the altars."
             feedback = Message("{warning} {portal}", warning=feedback, portal=portal_hint) if seals_exits or wakes_guard else portal_hint
         self.wrapped_text(surface, feedback, pygame.Rect(216, 698, 580, 40),
-                          RED if session.blocked or seals_exits else TEXT)
+                          RED if (session.blocked and not tutorial_walk) or seals_exits else TEXT)
         if endless and not terminal:
             self.text(surface, "X ends the run", (806, 715), MUTED, self.small_font)
         if event_feedback is not None and not terminal and (not fog or session.visible(event_feedback.pos)):
             self.event_toast(surface, event_feedback, feedback_age)
         if terminal:
-            shade = pygame.Surface(WINDOW_SIZE, pygame.SRCALPHA)
             panel_ready = end_panel_ready(session.status, end_elapsed_ms)
             opacity = 205 if panel_ready else round(205 * max(0, end_elapsed_ms) / END_PANEL_DELAY_MS)
-            shade.fill((5, 11, 17, opacity))
-            surface.blit(shade, (0, 0))
+            self.modal_shade.fill((5, 11, 17, opacity))
+            surface.blit(self.modal_shade, (0, 0))
             self.end_animation.backdrop(surface, session.status, end_elapsed_ms,
                                        cell_rect(session.player_pos).center)
             if not panel_ready:
@@ -1673,6 +1763,8 @@ class GameRenderer:
             title = ("Run ended" if endless and endless.ended else "Floor cleared" if endless and won
                      else "VICTORY" if won else "DEFEAT")
             self.text(surface, title, (310, 252), color, self.title_font)
+            if won and new_best_record:
+                self.text(surface, "New best!", (540, 262), GOLD, self.heading_font)
             seal = self.objects["core-unlocked" if won else "core-locked"]
             self.end_animation.emblem(surface, session.status, end_elapsed_ms, (944, 265), seal)
             explanation = ("All altars are active. You reached the unlocked core."
@@ -1688,11 +1780,24 @@ class GameRenderer:
                     cause = "altar linked" if session.guard_wake_reason == "altar" else "build limit"
                     self.text(surface, Message("Guard woke after {count} builds ({cause}).",
                                                count=session.guard_wake_build, cause=cause),
-                              (310, 352), MUTED, self.small_font)
+                              (310, 344), MUTED, self.small_font)
+                if endless.can_advance:
+                    try:
+                        next_limit, next_variant, next_events = floor_settings(endless.difficulty_path, endless.floor + 1)
+                        depth = endless.floor
+                        bonus = round(next_events.get("danger_bonus_percent", 0) * depth
+                                      / (depth + next_events.get("danger_half_bonus_floors", 5)))
+                        preview = Message("Next floor {floor}: guard at {limit} builds  |  danger +{bonus}%",
+                                          floor=endless.floor + 1, limit=next_limit, bonus=bonus)
+                        if "rubble_count" in next_variant:
+                            preview = Message("{base}  |  vines {vines}", base=preview, vines=next_variant["rubble_count"])
+                        self.text(surface, self.fit_text(preview, 650, self.small_font), (310, 365), TEAL, self.small_font)
+                    except (ValueError, OSError):
+                        pass
             self.wrapped_text(surface, explanation, pygame.Rect(310, 312, 660, 60))
             self.text(surface, Message("Rooms built: {rooms}   HP: {hp}   Supplies: {supplies}",
                                        rooms=session.build_turn, hp=resources.hp, supplies=resources.supplies),
-                      (310, 382), MUTED)
+                      (310, 388), MUTED)
             advance = endless is not None and endless.can_advance
             self.button(surface, END_RESTART_RECT, "Next floor [Enter]" if advance else "Restart  [N]")
             self.text(surface, "X ends the run" if advance else "Esc closes the game",

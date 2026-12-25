@@ -34,6 +34,7 @@ def main(argv=None) -> None:
             pass  # The game also runs without a writable preferences directory.
         if preference is not None:
             app.audio.load_preferences(preference.with_name("audio.json"))
+            app.load_records(preference.with_name("records.json"))
         initial_language = app.renderer.language
         app.open_lobby()
         app.run(screen)

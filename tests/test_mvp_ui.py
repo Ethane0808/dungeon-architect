@@ -523,10 +523,12 @@ def test_guide_pages_work_in_hall_and_game_and_block_gameplay_input(app, screen)
         click(app, GUIDE_NEXT_RECT.center)
         assert "MIMIC" in labels(app, screen)
         key(app, pygame.K_RIGHT)
-        key(app, pygame.K_RIGHT)
         assert "LOOP REWARD" in labels(app, screen)
+        key(app, pygame.K_RIGHT)
+        key(app, pygame.K_RIGHT)
+        assert "DEN GUARDIAN" in labels(app, screen)
         click(app, GUIDE_PREV_RECT.center)
-        assert app.help_page == 1
+        assert app.help_page == 2
         key(app, pygame.K_ESCAPE)
         assert not app.help_open and state(app.session) == before
 

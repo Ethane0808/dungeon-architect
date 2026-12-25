@@ -15,17 +15,21 @@ from engine.navigation import shortest_path
 COLLAPSE_LOSS_REASON = "The ruins collapsed before you escaped with the treasure."
 
 
+EXPEDITION_SPECIAL_WEIGHTS = (("casino", 1), ("fog", 1), ("monster", 1), ("relic", 1))
+
+
 class ExpeditionSession(MvpSession):
     treasure_mode = True
 
-    def __init__(self, *args, minimum_escape_actions=9, escape_margin=3, **kwargs):
+    def __init__(self, *args, minimum_escape_actions=9, escape_margin=3,
+                 special_weights=EXPEDITION_SPECIAL_WEIGHTS, **kwargs):
         if type(minimum_escape_actions) is not int or minimum_escape_actions < 1:
             raise ValueError("minimum_escape_actions must be a positive integer")
         if type(escape_margin) is not int or escape_margin < 0:
             raise ValueError("escape_margin must be a nonnegative integer")
         self.minimum_escape_actions = minimum_escape_actions
         self.escape_margin = escape_margin
-        super().__init__(*args, **kwargs)
+        super().__init__(*args, special_weights=special_weights, **kwargs)
 
     def restart(self):
         self.fallen = frozenset()

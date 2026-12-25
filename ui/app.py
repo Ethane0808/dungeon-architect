@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass, replace
 from math import cos, sin
+from pathlib import Path
+from random import randrange
 
 import pygame
 
@@ -11,6 +13,7 @@ from engine.game import BuildSession
 from engine.endless import DifficultyError, EndlessRun
 from engine.mvp import MvpSession
 from engine.navigation import route_to_build_site
+from engine.records import GameRecords, load_records, save_records
 from engine.tutorial import TutorialSession
 from engine.messages import Message
 from engine.tools import seal_card
@@ -25,6 +28,7 @@ from ui.screens import (
     cache_button_rect, choice_rects, block_key_rect, event_close_rect, cell_rect, needs_event_panel,
     LANGUAGE_RECT, MUSIC_RECT, SFX_RECT, TUTORIAL_RECT, ENDLESS_RECT, PLAN_GO_RECT, PLAN_CANCEL_RECT,
     TUTORIAL_SKIP_RECT, TUTORIAL_START_RECT, TUTORIAL_REPLAY_RECT,
+    SEED_INPUT_RECT, SEED_RANDOM_RECT, SEED_DEMO_RECT,
 )
 
 
@@ -97,6 +101,45 @@ class GameApp:
         self.seen_tips: set[str] = set()
         self.context_tip: str | None = None
         self.tip_started_at = 0
+        self.records = GameRecords()
+        self._record_path: Path | None = None
+        self.new_best_record = False
+        self.seed_editing = False
+        self.seed_draft = ""
+
+    def load_records(self, path: str | Path) -> None:
+        self._record_path = Path(path)
+        self.records = load_records(self._record_path)
+
+    def _save_records(self) -> None:
+        if self._record_path is not None:
+            save_records(self._record_path, self.records)
+
+    def apply_seed(self, new_seed: int) -> None:
+        self.audio.stop_effects()
+        self.audio.play("click")
+        self.expedition_session.seed = int(new_seed)
+        self.expedition_session.restart()
+        self.session = self.expedition_session
+        self.expedition_started = False
+        self.endless_run = None
+        self.difficulty_error = False
+        self.seen_collapse = getattr(self.session, "collapse_number", 0)
+        self.quake_until = 0
+        self.entry_started_at = None
+        self.reset_end_animation()
+        self.dodge_started = None
+        self.cancel_plan()
+        self.clear_tools()
+        self.hovered_pos = None
+        self.event_feedback = None
+        self.event_panel_notice = None
+        self.interaction_hidden = False
+        self.seed_editing = False
+        self.seed_draft = ""
+        self.seen_tips.clear()
+        self.context_tip = None
+        self.message = Message("Seed updated to {seed}.", seed=self.expedition_session.seed)
 
     def show_tip(self, key: str, message: str) -> None:
         if isinstance(self.session, TutorialSession) or key in self.seen_tips:
@@ -136,8 +179,6 @@ class GameApp:
         self.chisel_mode = False
 
     def cancel_plan(self) -> None:
-        if isinstance(self.session, TutorialSession) and self.session.lesson == 3:
-            self.session.plan_created = False
         self.pending_plan = None
         self.auto_walking = False
         self.next_nav_step_ms = 0
@@ -196,8 +237,6 @@ class GameApp:
         index = self.session.selected_index
         self.pending_plan = BuildPlan(target, route.entry, route.path, index,
                                       self.session.rotations[index], self.seal_direction)
-        if isinstance(self.session, TutorialSession):
-            self.session.mark_plan(target)
         self.auto_walking = False
         self.nav_pause_reason = None
         self.message = Message("Planned {target}. Entrance {entry}, {steps} steps. Press G to walk.",
@@ -298,6 +337,8 @@ class GameApp:
         self.entry_started_at = None
         self.reset_end_animation()
         self.dodge_started = None
+        self.seed_editing = False
+        self.seed_draft = ""
         self.cancel_plan()
         if isinstance(self.session, TutorialSession) or self.active_endless:
             self.session = self.expedition_session
@@ -463,7 +504,10 @@ class GameApp:
 
     def toggle_help(self) -> None:
         self.audio.play("click")
-        self.dodge_started = None
+        if self.dodge_started is not None:
+            self.dodge_started = None
+            self.message = "Block cancelled. Press K when ready."
+        self.seed_editing = False
         self.help_open = not self.help_open
         self.help_page = 0
 
@@ -539,6 +583,9 @@ class GameApp:
             self._check_gameplay_tips(hp_before, guard_before, loops_before)
             if self.terminal:
                 self.cancel_plan()
+                if isinstance(self.session, TutorialSession) and self.session.completed:
+                    self.records = self.records.record_tutorial_win()
+                    self._save_records()
             elif self.pending_plan is not None:
                 self.refresh_plan()
         return ok
@@ -603,12 +650,13 @@ class GameApp:
         elif event.type in (pygame.WINDOWLEAVE, pygame.WINDOWFOCUSLOST):
             self.hovered_pos = None
             self.pointer_pos = None
-            if event.type == pygame.WINDOWFOCUSLOST:
+            if event.type == pygame.WINDOWFOCUSLOST and self.dodge_started is not None:
                 self.dodge_started = None
+                self.message = "Block cancelled. Press K when ready."
         elif event.type == pygame.KEYDOWN:
             if event.key == pygame.K_F2:
                 self.renderer.toggle_language()
-            elif event.key in (pygame.K_h, pygame.K_QUESTION):
+            elif event.key in (pygame.K_h, pygame.K_QUESTION) and not (self.in_lobby and self.seed_editing):
                 self.toggle_help()
             elif event.key == pygame.K_F11:
                 self.toggle_fullscreen()
@@ -619,19 +667,44 @@ class GameApp:
                     self.turn_help_page(1 if event.key == pygame.K_RIGHT else -1)
                 return
             elif event.key == pygame.K_ESCAPE:
-                if self.pending_plan is not None:
+                if self.in_lobby and self.seed_editing:
+                    self.seed_editing = False
+                    self.seed_draft = ""
+                elif self.pending_plan is not None:
                     self.cancel_plan()
                     self.message = "Construction plan cancelled."
                 else:
                     self.running = False
             elif self.in_lobby:
+                if self.seed_editing:
+                    if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                        if self.seed_draft:
+                            self.apply_seed(int(self.seed_draft))
+                        else:
+                            self.seed_editing = False
+                    elif event.key == pygame.K_BACKSPACE:
+                        self.seed_draft = self.seed_draft[:-1]
+                    else:
+                        digit = getattr(event, "unicode", "")
+                        if not (len(digit) == 1 and digit.isdigit()):
+                            if pygame.K_0 <= event.key <= pygame.K_9:
+                                digit = str(event.key - pygame.K_0)
+                            elif pygame.K_KP0 <= event.key <= pygame.K_KP9:
+                                digit = str(event.key - pygame.K_KP0)
+                            else:
+                                digit = ""
+                        if digit and len(self.seed_draft) < 8:
+                            self.seed_draft += digit
+                    return
                 if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
                     self.enter_expedition()
                 elif event.key == pygame.K_t:
                     self.start_tutorial()
                 elif event.key == pygame.K_u:
                     self.enter_endless()
-            elif isinstance(self.session, TutorialSession) and self.session.lesson == 6:
+                elif event.key == pygame.K_s:
+                    self.apply_seed(randrange(1_000_000))
+            elif isinstance(self.session, TutorialSession) and self.session.completed:
                 if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
                     self.open_lobby()
                     self.enter_expedition()
@@ -701,6 +774,19 @@ class GameApp:
                     self.turn_help_page(1)
                 return
             if self.in_lobby:
+                if SEED_INPUT_RECT.collidepoint(pos):
+                    self.seed_editing = True
+                    self.seed_draft = ""
+                    self.audio.play("click")
+                    return
+                if SEED_RANDOM_RECT.collidepoint(pos):
+                    self.apply_seed(randrange(1_000_000))
+                    return
+                if SEED_DEMO_RECT.collidepoint(pos):
+                    self.apply_seed(159)
+                    return
+                self.seed_editing = False
+                self.seed_draft = ""
                 if ENTER_RECT.collidepoint(pos):
                     self.enter_expedition()
                 elif TUTORIAL_RECT.collidepoint(pos):
@@ -713,7 +799,7 @@ class GameApp:
                     self.running = False
                 return
             if isinstance(self.session, TutorialSession):
-                if self.session.lesson == 6:
+                if self.session.completed:
                     if TUTORIAL_START_RECT.collidepoint(pos):
                         self.open_lobby()
                         self.enter_expedition()
@@ -844,6 +930,7 @@ class GameApp:
     def reset_end_animation(self) -> None:
         self.end_started_at = None
         self._end_state = None
+        self.new_best_record = False
 
     def end_animation_elapsed(self, now: int) -> int:
         if self.in_lobby or not self.terminal:
@@ -854,6 +941,14 @@ class GameApp:
             self._end_state = state
             self.end_started_at = now
             self.entry_started_at = None
+            self.new_best_record = False
+            if self.session.status == "WON":
+                if self.active_endless:
+                    self.records, self.new_best_record = self.records.record_endless_progress(self.active_endless.completed)
+                elif not isinstance(self.session, TutorialSession):
+                    self.records, self.new_best_record = self.records.record_expedition_win(
+                        getattr(self.session, "escape_actions_left", None))
+                self._save_records()
             if self.session.status in ("WON", "LOST"):
                 self.audio.play("victory" if self.session.status == "WON" else "defeat")
         return max(0, now - self.end_started_at)
@@ -874,7 +969,9 @@ class GameApp:
             self.renderer.lobby(target, self.session.seed, self.expedition_started, self.terminal,
                                 show_endless=isinstance(self.expedition_session, MvpSession),
                                 resume_endless=resume_endless,
-                                treasure_mode=getattr(self.expedition_session, "treasure_mode", False))
+                                treasure_mode=getattr(self.expedition_session, "treasure_mode", False),
+                                seed_editing=self.seed_editing, seed_draft=self.seed_draft,
+                                records=self.records)
             if self.help_open:
                 self.renderer.help_overlay(target, self.help_page)
         else:
@@ -884,7 +981,8 @@ class GameApp:
                                feedback_age=feedback_age, pending_plan=self.pending_plan,
                                auto_walking=self.auto_walking, nav_pause_reason=self.nav_pause_reason,
                                endless=self.active_endless, end_elapsed_ms=end_elapsed_ms,
-                               interaction_open=self.show_event_panel or self.interaction_visible)
+                               interaction_open=self.show_event_panel or self.interaction_visible,
+                               new_best_record=self.new_best_record)
         if self.quaking and not self.in_lobby and not self.help_open:
             left = self.quake_until - pygame.time.get_ticks()
             strength = 4 * left / QUAKE_MS
@@ -894,7 +992,7 @@ class GameApp:
         if self.difficulty_error and (self.in_lobby or self.active_endless):
             self.renderer.context_tip(target, "Check endless_difficulty.json, then retry.")
         if isinstance(self.session, TutorialSession) and not self.in_lobby and not self.help_open:
-            self.renderer.tutorial(target, self.session)
+            self.renderer.tutorial(target, self.session, seal_direction=self.seal_direction)
         elif (self.context_tip is not None and not self.in_lobby and not self.help_open
               and not self.terminal
               and not (self.is_mvp and self.session.encounter)):
@@ -917,7 +1015,7 @@ class GameApp:
                 badge = self.renderer.small_font.render(hint, True, (255, 222, 134), (28, 24, 38))
                 target.blit(badge, badge.get_rect(topright=(cell.right - 4, cell.top + 4)))
         if (self.pointer_pos is not None and self.is_mvp and not self.help_open and not self.in_lobby
-                and not self.terminal and not (isinstance(self.session, TutorialSession) and self.session.lesson == 6)):
+                and not self.terminal and not (isinstance(self.session, TutorialSession) and self.session.completed)):
             self.renderer.tool_hover(target, self.session, self.pointer_pos)
         if self.entry_started_at is not None:
             progress = (pygame.time.get_ticks() - self.entry_started_at) / ENTRY_ANIMATION_MS

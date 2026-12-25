@@ -56,8 +56,22 @@ def test_invalid_escape_settings(kwargs):
         ExpeditionSession(**kwargs)
 
 
+@pytest.mark.parametrize("guard_acted", [False, True])
+def test_normal_expedition_special_pool(guard_acted):
+    kinds = set()
+    level = replace(load_level_config(), rubble_count=0, spring_count=0)
+    for seed in range(40):
+        game = ExpeditionSession(seed=seed, config=cross_config("relic"), level=level)
+        game.guard_has_acted = guard_acted
+        assert game.select_card(0) and game.place((3, 1))[0]
+        kinds.add(game.board[3][1].event_icon)
+    expected = {"casino", "monster", "relic"}
+    assert kinds == (expected | {"fog"} if guard_acted else expected)
+
+
 def test_exploration_matches_classic_until_treasure_pickup():
-    classic, expedition = MvpSession(seed=159), ExpeditionSession(seed=159)
+    expedition = ExpeditionSession(seed=159)
+    classic = MvpSession(seed=159, special_weights=expedition.special_weights)
     actions = json.loads(CLASSIC_DEMO.read_text(encoding="utf-8-sig"))["actions"]
     for number, action in enumerate(actions):
         for game in (classic, expedition):
@@ -270,7 +284,7 @@ def test_successful_tools_and_choices_count_once_and_failures_are_free(action):
         game.board[3][1] = replace(game.board[3][1], trapped_cache=2)
         perform = game.open_trapped_cache
     else:
-        game.board[3][1] = replace(game.board[3][1], event_icon="casino", special_state="awaiting_choice")
+        game.board[3][1] = replace(game.board[3][1], event_icon="casino", special_state="casino_paid")
         perform = lambda: game.choose_encounter(0)
     assert perform()
     assert game.escape_actions_left == 17 and game.escape_actions_used == 1

@@ -204,4 +204,8 @@ def event_cue(notice):
         return "supply"
     if notice.category in ("relic", "bell"):
         return "altar"
+    if notice.category == "monster":
+        return "tool"
+    if notice.category in ("casino", "fog"):
+        return "click"
     return None

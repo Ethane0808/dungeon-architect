@@ -9,5 +9,5 @@ BLOCK_END_MS = 1130
 ROOM_NAMES = {"bell": "Ancient bell", "monster": "Den guardian", "casino": "Underground casino", "fog": "Mist chamber"}
 ENTRY_MESSAGES = {"bell": "Ring the bell to gain 1 maximum HP.",
                   "monster": "A creature blocks the passage. Choose how to pass.",
-                  "casino": "The dealer lays out two welcome cards. Turn one over for a gift.",
+                  "casino": "Free draw: one of two cards wins 1 supply.",
                   "fog": "Mist limits sight to 2 cells. Build 4 more rooms to clear it. Walking does not clear mist."}

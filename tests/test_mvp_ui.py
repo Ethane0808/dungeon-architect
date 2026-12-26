@@ -43,6 +43,13 @@ def key(app, code):
     app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=code))
 
 
+def test_map_mimic_matches_closed_supply_chest(app):
+    mimic = app.renderer.room_events["mimic"]
+    closed = app.renderer.chest_frames[0]
+    assert mimic.get_size() == closed.get_size()
+    assert mimic.get_bounding_rect() == closed.get_bounding_rect()
+
+
 @pytest.mark.parametrize("use_mouse", [False, True])
 def test_mimic_shows_odds_and_accepts_keyboard_or_mouse(screen, use_mouse):
     app = GameApp(MvpSession(seed=0))

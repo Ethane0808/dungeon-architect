@@ -78,6 +78,28 @@ def test_pixels_outside_board_are_not_cells(point):
     assert cell_at_pixel(point) is None
 
 
+def test_english_shortcut_spacing_and_font_measurements(app):
+    renderer = app.renderer
+    label = "Field guide   [H]"
+    assert renderer.t(label) == "Field guide [H]"
+    width = renderer.font.size("Field guide [H]")[0]
+    assert renderer.fit_text(label, width) == "Field guide [H]"
+    for font in (renderer.heading_font, renderer.font, renderer.small_font):
+        for text, background in (("Medkit [M]", None), ("After build", (20, 30, 40))):
+            rendered = font.render(text, True, (255, 255, 255), background)
+            assert rendered.get_size() == font.size(text)
+    renderer.toggle_language()
+    assert renderer.t(label).startswith("探險手冊")
+
+
+def test_english_wrap_keeps_punctuation_with_the_word(app, screen):
+    renderer = app.renderer
+    width = renderer.font.size("Go now")[0]
+    with patch.object(renderer, "text") as draw:
+        renderer.wrapped_text(screen, "Go now!", pygame.Rect(0, 0, width, 50))
+    assert [call.args[1] for call in draw.call_args_list] == ["Go", "now!"]
+
+
 def test_help_button_and_keyboard_toggle_overlay_without_changing_game(app, screen):
     before = deepcopy((app.session.board, app.session.draw_result, app.session.player_pos))
     click(app, HELP_RECT.center)

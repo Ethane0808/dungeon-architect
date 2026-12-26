@@ -13,6 +13,7 @@ from engine.tutorial import TutorialSession
 from engine.messages import Message
 from engine.directions import DIRECTIONS, OPPOSITE, neighbor_pos
 from ui.locales import translate
+from ui.typography import EnglishFont
 from ui.end_animation import END_PANEL_DELAY_MS, EndAnimation, end_panel_ready
 from ui.lobby_art import LOBBY_GATE_RECT, LobbyEffects
 from ui.collapse_art import CollapseEffects
@@ -20,7 +21,7 @@ from ui.treasure_art import carried_treasure, pickup_effect, vault_grille, vault
 from ui.scene_art import dress_floor, ground_glow, ground_shadow, panel_slab
 from ui.event_art import (
     TRAVELER_FRAME_MS, TRAVELER_SIZE, chest_frames, event_effect, event_sprites, fit_sprites,
-    mist_texture, portal_effect, traveler_art,
+    mimic_frame, mist_texture, portal_effect, traveler_art,
 )
 from engine.models import BOARD_SIZE
 from engine.navigation import shortest_path
@@ -181,6 +182,12 @@ def cache_button_rect(pos):
     return choice_rects(pos)[0]
 
 
+def draw_chest(surface, frame, pos, player_pos):
+    rect = cell_rect(pos)
+    center = (rect.centerx + 24, rect.centery + 22) if pos == player_pos else rect.center
+    surface.blit(frame, frame.get_rect(center=center))
+
+
 def persistent_event_marker(tile) -> str | None:
     """Return only event markers that still represent a live or lasting object."""
     if tile.event_category == "neutral":
@@ -270,9 +277,9 @@ class GameRenderer:
     def __init__(self):
         serif = pygame.font.match_font("cinzel,constantia,georgia,dejavuserif")
         self.title_font = pygame.font.Font(serif, 34)
-        self.heading_font = pygame.font.Font(None, 26)
-        self.font = pygame.font.Font(None, 22)
-        self.small_font = pygame.font.Font(None, 18)
+        self.heading_font = EnglishFont(17)
+        self.font = EnglishFont(15)
+        self.small_font = EnglishFont(12)
         self.language = "en"
         self.english_fonts = self.title_font, self.heading_font, self.font, self.small_font
         font_file = Path(__file__).resolve().parents[1] / "assets" / "fonts" / "SourceHanSansTC-Regular.otf"
@@ -332,6 +339,14 @@ class GameRenderer:
         )
         sprites = event_sprites(self.objects)
         self.room_events = fit_sprites(sprites, 24)
+        self.room_events["monster"] = sprites["monster"]
+        self.chest_frames = chest_frames()
+        # Match the closed chest's visible footprint, including its ground position.
+        closed = self.chest_frames[0]
+        bounds = closed.get_bounding_rect()
+        mimic = pygame.Surface(closed.get_size(), pygame.SRCALPHA)
+        mimic.blit(pygame.transform.scale(sprites["mimic"], bounds.size), bounds)
+        self.room_events["mimic"] = mimic
         self.event_badges = fit_sprites(sprites, 18)
         pouch = pygame.Surface((24, 24), pygame.SRCALPHA)
         pygame.draw.rect(pouch, GOLD, (7, 3, 10, 7), 2, border_radius=2)
@@ -343,6 +358,7 @@ class GameRenderer:
                                       "emergency_chisel": sprites["construction"]}, 31)
         self.encounter_art = fit_sprites({kind: sprites[kind] for kind in (*ENCOUNTERS, "spring", "relic")}, 34)
         self.event_portraits = fit_sprites({kind: sprites[kind] for kind in ("casino", "monster", "fog", "relic")}, 58)
+        self.event_portraits["mimic"] = pygame.transform.scale_by(mimic_frame(3), 1.5)
         self.spent_encounters = {kind: pygame.transform.grayscale(sprite)
                                  for kind, sprite in self.encounter_art.items()}
         for sprite in self.spent_encounters.values():
@@ -350,7 +366,6 @@ class GameRenderer:
         dry_well = sprites["spring"].copy()
         pygame.draw.ellipse(dry_well, RECESS, (4, 7, 16, 8))
         self.spent_encounters["spring"] = pygame.transform.scale(dry_well, (34, 34))
-        self.chest_frames = chest_frames()
         spires = self.objects["vine-spires"]
         bounds = spires.get_bounding_rect(min_alpha=64)
         size = bounds.fit(pygame.Rect(0, 0, CELL_SIZE, CELL_SIZE)).size
@@ -527,7 +542,9 @@ class GameRenderer:
         pygame.display.set_caption(self.t("Dungeon Architect"))
 
     def t(self, message):
-        return translate(message, self.language)
+        # The original spacing is part of the translation catalogue's keys.
+        text = translate(message, self.language)
+        return re.sub(r" {2,}", " ", text) if self.language == "en" else text
 
     def language_button(self, surface):
         stone_frame(surface, LANGUAGE_RECT, PANEL, PURPLE)
@@ -850,7 +867,9 @@ class GameRenderer:
 
     def wrapped_text(self, surface, message, rect, color=TEXT):
         message = self.t(message)
-        tokens = re.findall(r"[A-Za-z0-9_]+|\s+|.", message)
+        # Keep punctuation with its English word and discard spaces at line breaks.
+        pattern = r"\s*\S+" if self.language == "en" else r"[A-Za-z0-9_]+|\s+|."
+        tokens = re.findall(pattern, message)
         for font in (self.font, self.small_font):
             spacing = max(font.get_linesize(), 17)
             capacity = max(1, rect.height // spacing)
@@ -958,9 +977,13 @@ class GameRenderer:
         frame = self.chest_frames[-1]
         if active and 0 <= age_ms < CHEST_OPEN_MS:
             frame = self.chest_frames[min(3, age_ms * 4 // CHEST_OPEN_MS)]
-        rect = cell_rect(pos)
-        center = (rect.centerx + 24, rect.centery + 22) if pos == player_pos else rect.center
-        surface.blit(frame, frame.get_rect(center=center))
+        draw_chest(surface, frame, pos, player_pos)
+
+    def encounter_portrait(self, surface, panel, kind, color):
+        well = pygame.Rect(panel.x + 10, panel.y + 9, 64, 64)
+        stone_frame(surface, well, PANEL, color)
+        portrait = self.event_portraits[kind]
+        surface.blit(portrait, portrait.get_rect(center=well.center))
 
     def cache_prompt(self, surface, session):
         panel = cache_prompt_rect(session.player_pos)
@@ -969,26 +992,25 @@ class GameRenderer:
         cell = cell_rect(session.player_pos)
         pygame.draw.rect(surface, GOLD, cell.inflate(-6, -6), 2, border_radius=6)
         stone_frame(surface, panel, RECESS, GOLD)
-        self.text(surface, "Mimic", (panel.x + 10, panel.y + 6), GOLD, self.small_font)
+        self.encounter_portrait(surface, panel, "mimic", GOLD)
+        self.text(surface, "Mimic", (panel.x + 84, panel.y + 6), GOLD, self.heading_font)
         self.button(surface, cache_button_rect(session.player_pos), "Open chest  [E]", enabled)
         detail = Message("60%: +{gain} supplies   /   40%: -1 HP", gain=gain)
         if session.resources.hp <= 1:
             detail = "Need at least 2 HP"
         elif not gain:
             detail = "Supplies full"
-        self.text(surface, detail, (panel.x + 10, panel.y + 34), TEXT, self.small_font)
-        self.text(surface, "Open it now or leave it for later.", (panel.x + 10, panel.y + 58), TEXT, self.small_font)
+        self.text(surface, detail, (panel.x + 84, panel.y + 34), TEXT, self.small_font)
+        self.text(surface, "Open it now or leave it for later.", (panel.x + 84, panel.y + 58), TEXT, self.small_font)
         self.button(surface, event_close_rect(session.player_pos), "Close")
 
     def encounter_prompt(self, surface, session, elapsed):
         kind, pos = session.encounter, session.player_pos
         panel = event_panel_rect(pos)
         stone_frame(surface, panel, RECESS, EVENT_COLORS[kind])
-        portrait = self.event_portraits.get(kind) if elapsed is None else None
-        if portrait is not None:
-            well = pygame.Rect(panel.x + 10, panel.y + 9, 64, 64)
-            stone_frame(surface, well, PANEL, EVENT_COLORS[kind])
-            surface.blit(portrait, portrait.get_rect(center=well.center))
+        portrait = elapsed is None and kind in self.event_portraits
+        if portrait:
+            self.encounter_portrait(surface, panel, kind, EVENT_COLORS[kind])
         else:
             surface.blit(self.event_badges[kind], (panel.x + 10, panel.y + 9))
         self.text(surface, ENCOUNTERS[kind], (panel.x + (84 if portrait else 36), panel.y + 7), GOLD)
@@ -1330,8 +1352,11 @@ class GameRenderer:
                     elif tile.event_icon not in ENCOUNTERS and (marker := persistent_event_marker(tile)) is not None and (
                         icon := self.room_events.get(marker)
                     ) is not None:
-                        center = (rect.centerx + 24, rect.centery + 21) if pos == session.player_pos else rect.center
-                        surface.blit(icon, icon.get_rect(center=center))
+                        if marker == "mimic":
+                            draw_chest(surface, icon, pos, session.player_pos)
+                        else:
+                            center = (rect.centerx + 24, rect.centery + 21) if pos == session.player_pos else rect.center
+                            surface.blit(icon, icon.get_rect(center=center).clamp(rect.inflate(-8, -8)))
                     elif tile.event_category and tile.event_category != "neutral":
                         pygame.draw.circle(surface, MUTED, (rect.right - 9, rect.bottom - 9), 3)
                 elif fits:

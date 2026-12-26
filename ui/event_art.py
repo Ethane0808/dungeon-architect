@@ -199,16 +199,17 @@ def mimic_reveal(surface, rect, icon, age_ms):
     # Rattle, open and snap; the loot pose holds its mouth open to spit.
     poses = (0,0,1,3,5,1,0,1,0,0) if bite else (0,0,1,2,4,5,4,2,1,0)
     phase = age_ms // 100
-    frame = pygame.transform.scale2x(mimic_frame(poses[phase]))
+    frame = pygame.transform.scale_by(mimic_frame(poses[phase]), 2.4)
     shake = (2 if (age_ms // 50) % 2 else -2) if phase < 2 else 0
     hop = (0,0,1,6,11,3,0,0,0,0)[phase] if bite else 0
     pos = frame.get_rect(center=(rect.centerx + shake, rect.centery - 13 - hop))
+    pos.clamp_ip(surface.get_clip())
     frame.set_alpha(min(255, (1000-age_ms)*2))
     surface.blit(frame, pos)
     if not bite and 410 <= age_ms < 880:
         t = (age_ms-410)/470
-        x = round(rect.centerx + t*25)
-        y = round(rect.centery - 10 - 24*sin(t*3.14))
+        x = round(pos.centerx + t*25)
+        y = round(pos.centery + 3 - 24*sin(t*3.14))
         pygame.draw.ellipse(surface, "#322538", (x-7,y-6,15,13))
         pygame.draw.ellipse(surface, "#c99454", (x-5,y-4,11,9))
         pygame.draw.line(surface, "#ffe3a2", (x-3,y-4), (x+3,y-4), 2)
@@ -397,7 +398,8 @@ def event_sprites(objects):
         pygame.draw.polygon(thorn, "#de8078", [base, tip, end])
         pygame.draw.line(thorn, "#ffe0ad", base, tip, 2)
 
-    sprites["mimic"] = mimic_frame(0).subsurface(mimic_frame(0).get_bounding_rect())
+    mimic = mimic_frame(1)
+    sprites["mimic"] = mimic.subsurface(mimic.get_bounding_rect())
     cache = canvas("barbed-cache")
     cache.blit(pygame.transform.scale(sprites["supply"], (21, 17)), (1, 4))
     for x in (4, 14):
@@ -415,7 +417,8 @@ def event_sprites(objects):
 
     atlas = pygame.image.load(Path(__file__).resolve().parents[1] / "assets" / "objects" / "special-events.png")
     cell = atlas.get_width() // 2
-    for index, kind in enumerate(("relic", "monster", "fog", "casino")):
+    sprites["monster"] = objects["den-goblin"]
+    for index, kind in ((0, "relic"), (2, "fog"), (3, "casino")):
         region = atlas.subsurface((index % 2 * cell, index // 2 * cell, cell, cell))
         sprites[kind] = region.subsurface(region.get_bounding_rect(min_alpha=12))
 

@@ -11,5 +11,7 @@ venv/
 dist/
 build/
 previews/
+posters/preview_frames/
+videos/preview_frames/
 *.log
 .DS_Store

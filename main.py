@@ -1,4 +1,4 @@
-"""Launch the complete MVP with an optional reproducible seed."""
+"""Open the Dungeon Architect lobby with a random or specified seed."""
 
 import argparse
 from pathlib import Path

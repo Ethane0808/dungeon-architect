@@ -1,8 +1,8 @@
-"""Pure spatial recovery rules; sessions own costs, usage and atomic commits.
+"""Tool configuration and spatial rules. Sessions manage costs and usage.
 
-The two tools are provisional MVP mechanics. Door Seal alters one selected
-card; normal placement validation still decides whether it can be built.
+Door Seal alters the selected card before normal placement validation.
 Emergency Chisel opens a wall toward an empty cell or a neighboring room.
+Medkit healing is handled by MvpSession.
 """
 
 from collections.abc import Mapping, Set

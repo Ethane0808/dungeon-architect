@@ -1,8 +1,7 @@
-"""Complete MVP loop built on the tested construction/event controller.
+"""Shared rules for exploration, guard pursuit, encounters and objectives.
 
-BuildSession remains the focused Phase 4 sandbox API. MvpSession adds a validated
-fixed level, objective progression, paid spatial tools and terminal states. Each
-gameplay operation prepares a private candidate and commits only on success.
+MvpSession extends BuildSession with a validated level and local construction.
+Endless floors end at the unlocked core. ExpeditionSession adds the return trip.
 """
 
 from copy import copy

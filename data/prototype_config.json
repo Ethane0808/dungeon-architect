@@ -1,10 +1,10 @@
 {
-  "_comment": "PROVISIONAL 測試數值。正式平衡調整前先以此為基準。",
+  "_comment": "一般探險的基礎設定。教學使用固定關卡，無盡模式另套用 endless_difficulty.json。",
   "_spec_version": "v0.10",
 
   "board": {
     "size": 7,
-    "_comment": "[CONFIRMED] 7×7 格地圖（D13）"
+    "_comment": "引擎使用 7×7 格地圖"
   },
 
   "player": {
@@ -12,11 +12,11 @@
     "hp_max": 5,
     "supplies_initial": 2,
     "supplies_max": 5,
-    "_comment": "[PROVISIONAL] P08 暫定值"
+    "_comment": "初始生命、補給及其上限"
   },
 
   "room_types": {
-    "_comment": "[PROVISIONAL] 五種基礎房型（P04），doors 順序 N/E/S/W",
+    "_comment": "五種基礎房型，doors 順序 N/E/S/W",
     "dead_end":    { "doors": [true, false, false, false], "weight": 2 },
     "straight":    { "doors": [true, false, true, false],  "weight": 3 },
     "corner":      { "doors": [true, true, false, false],  "weight": 3 },
@@ -25,7 +25,7 @@
   },
 
   "events": {
-    "_comment": "[PROVISIONAL] 加權事件在抽牌時決定、進房時揭露（GAME_DESIGN §5）",
+    "_comment": "抽牌時決定事件類別，首次進房時揭露結果。relic 在一般探險和無盡模式可觸發特殊事件。",
     "categories": ["supply", "danger", "neutral", "relic"],
     "weights_by_kind": {
       "dead_end":   { "supply": 8, "danger": 4,  "neutral": 2,  "relic": 26 },
@@ -64,7 +64,7 @@
   "guard": { "build_limit": 11 },
 
   "objectives": {
-    "_comment": "[PROVISIONAL] 祭壇與核心位置（P01/P02）；固定關卡布局",
+    "_comment": "固定起點、祭壇與核心，pos 為從 0 起算的列與欄",
     "start": { "pos": [3, 0], "doors": [true, true, true, false] },
     "altars": [
       { "id": "altar_a", "pos": [0, 6], "doors": [false, false, true, true] },
@@ -72,11 +72,11 @@
     ],
     "core": { "pos": [3, 6], "doors": [true, false, true, true] },
     "first_altar_supplies": 1,
-    "_comment2": "啟動第一座祭壇獲得 1 Supplies 里程碑（GAME_DESIGN §5）"
+    "_comment2": "第一座親自啟動的祭壇提供補給"
   },
 
   "items": {
-    "_comment": "[PROVISIONAL] MVP 道具（P07）：封一扇新卡的門；鑿開兩間既有未上鎖房的共用牆",
+    "_comment": "封門、回復包與鑿壁的補給費用和可用次數。鑿壁也可朝相鄰空格開門。",
     "door_seal": {
       "cost_supplies": 1,
       "max_uses_per_game": 3
@@ -92,7 +92,7 @@
   },
 
   "draw": {
-    "_comment": "[PROVISIONAL] 三卡保底（GAME_DESIGN §4）",
+    "_comment": "有合法普通房型時，至少發一張能在可達區域接上的牌",
     "hand_size": 3,
     "guarantee_one_legal": true,
     "boost_second_legal_weight": 2.0

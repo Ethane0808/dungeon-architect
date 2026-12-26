@@ -1,4 +1,4 @@
-"""A treasure-and-extraction prototype on top of the unchanged exploration rules."""
+"""Treasure expeditions with a limited escape budget, collapse and rebuilding."""
 
 from dataclasses import replace
 

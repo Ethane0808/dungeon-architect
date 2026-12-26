@@ -1,2 +1,2 @@
-# Runtime dependencies for the planned MVP.
+# Runtime dependency for Dungeon Architect.
 pygame-ce
